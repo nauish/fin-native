@@ -327,7 +327,11 @@ mod tests {
         declared: &[&str]) {
         let reached: std::collections::BTreeSet<String> = categories.iter().map(|c| c.to_lowercase()).collect();
         let declared: std::collections::BTreeSet<String> = declared.iter().map(|c| c.to_string()).collect();
-        assert!(reached.len() >= 2, "{language}: the counts are all one category: {reached:?}");
+        if declared.len() == 1 && declared.contains("other") {
+            assert_eq!(reached.len(), 1, "{language}: only `other` is declared, but the counts reached {reached:?}");
+        } else {
+            assert!(reached.len() >= 2, "{language}: the counts are all one category: {reached:?}");
+        }
         let undeclared: Vec<_> = reached.difference(&declared).collect();
         assert!(undeclared.is_empty(), "{language}: the counts reach undeclared categories {undeclared:?}");
         let unreached: Vec<_> = declared.iter().filter(|c| *c != "other" && !reached.contains(*c)).collect();

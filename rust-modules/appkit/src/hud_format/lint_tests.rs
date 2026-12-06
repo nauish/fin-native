@@ -64,7 +64,7 @@ fn finding(code: &super::Code, pointer: &str, lang: Option<&str>, measured: f32)
 #[test]
 fn the_shipped_languages_in_catalog_order() {
     let tags: Vec<&str> = LintLang::shipped().iter().map(|l| l.tag).collect();
-    assert_eq!(tags, ["en", "es", "be", "ca", "fr", "it", "pt", "de", "hu", "ru", "pl", "nl", "hr", "sq"]);
+    assert_eq!(tags, ["en", "es", "be", "ca", "fr", "it", "pt", "de", "hu", "ru", "pl", "nl", "hr", "sq", "zh"]);
     let chapters: BTreeSet<String> = LintLang::shipped().into_iter().map(|l| l.labels.tab_chapters).collect();
     assert!(chapters.len() > 5, "the labels are the languages' own, not one language fourteen times: {chapters:?}");
 }
@@ -105,7 +105,7 @@ fn the_labels_come_from_the_language_asked_for_never_from_the_current_one() {
 /// `text` linted in every shipped language, measured with the real font advances.
 fn lint_in_all_languages(text: &str) -> Vec<Finding> {
     let langs = LintLang::shipped();
-    assert_eq!(langs.len(), 14, "the checks cover all fourteen shipped languages");
+    assert_eq!(langs.len(), 15, "the checks cover all fifteen shipped languages");
     lint(text, &ShippedMeasure, &langs)
 }
 

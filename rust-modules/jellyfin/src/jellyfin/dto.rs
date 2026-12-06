@@ -118,6 +118,7 @@ pub struct MediaStream {
     pub is_hearing_impaired: bool,
     #[serde(deserialize_with = "nul")]
     pub is_external: bool,
+    pub delivery_url: Option<String>,
     pub channels: Option<i64>,
     pub sample_rate: Option<i64>,
     pub channel_layout: Option<String>,

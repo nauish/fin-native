@@ -240,7 +240,7 @@ mod tests {
     /// pill's width, so the claim is per language.
     #[test]
     fn classic_loads_with_no_findings_in_every_shipped_language() {
-        assert_eq!(SHIPPED.len(), 14, "the claim covers all fourteen shipped languages");
+        assert_eq!(SHIPPED.len(), 15, "the claim covers all fifteen shipped languages");
         for language in SHIPPED {
             let cx = LocaleContext::resolve(language, None, None, None, None);
             let hud = load_classic("0.0.0-test", &cx, &ShippedMeasure);

@@ -1,0 +1,7 @@
+{
+  "library_header.collections": "合集",
+  "library_header.recommended": "為你推薦",
+  "library_header.sort_filter": "排序與篩選",
+  "library_header.filtered_of": "{shown}/{total}",
+  "library_header.show": "顯示"
+}

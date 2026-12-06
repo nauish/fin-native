@@ -14068,9 +14068,13 @@ pub fn subtitle_presenter(ps: &PlaybackSession) -> SubtitlePresenter {
         SubtitlePresenter::None
     } else if !is_transcoding(ps) {
         SubtitlePresenter::Client
-    } else if ps.cur_contract.remux
+    } else if (ps.cur_contract.remux
         && ps.cur_contract.delivery == plx_plex::plex::TranscodeDelivery::ProgressiveMkv
-        && side_subs_allowed(ps)
+        && side_subs_allowed(ps))
+        || (ps.cur_sub_sidecar
+            && ps.cur_sub_client_drawable
+            && !ps.side_subs_refused
+            && plx_plex::plex::conversion_keeps_file_time())
     {
         SubtitlePresenter::ClientOverRemux
     } else if enhancement_family(ps) == RouteFamily::Remux {
@@ -15312,13 +15316,25 @@ fn commit_subtitle_selection_inner(
     // A live plain remux whose new pick is Off or a subtitle the app draws over it (a sidecar, or
     // an embedded track the side reader is admitted for) keeps its stream: the server never carried
     // the subtitle, so nothing about the encode changes; only the side reader follows the pick
-    // (`sync_side_reader`). An embedded pick the reader is not admitted for (a burn), or leaving a
-    // burned one, changes the route's shape and rebuilds.
+    // (`sync_side_reader`). On a server whose conversions keep file timestamps (Jellyfin
+    // `CopyTimestamps=true`), a client-renderable external sidecar (or turning one off) also
+    // applies in place over any conversion without triggering a server burn or retranscode, as long
+    // as we are not leaving an active server-burned subtitle.
     // Decided before the selection is written, from the pick itself.
-    let in_place = transcoding
+    let was_burned = transcoding
+        && ps.cur_sub_sid != 0
+        && subtitle_presenter(ps) != SubtitlePresenter::ClientOverRemux;
+    let file_time_sidecar_in_place = transcoding
+        && plx_plex::plex::conversion_keeps_file_time()
+        && !was_burned
+        && !ps.side_subs_refused
+        && ((stream_id != 0 && sub_idx < 0 && client_renderable)
+            || (stream_id == 0 && ps.cur_sub_sidecar));
+    let in_place = (transcoding
         && live_family(ps) == RouteFamily::Remux
         && (stream_id == 0
-            || side_subs_allowed_for(ps, stream_id, client_renderable, sub_idx < 0));
+            || side_subs_allowed_for(ps, stream_id, client_renderable, sub_idx < 0)))
+        || file_time_sidecar_in_place;
     // Burned subtitles are part of the server/decoder contract, so revoke old worker evidence
     // before changing them. A direct-play subtitle is client-rendered and needs no reload; fencing
     // there would kill the valid Original watchdog while leaving the physical route untouched.

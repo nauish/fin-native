@@ -602,8 +602,9 @@ pub fn playback_info(
     if let Some(i) = audio_index {
         p.push_str(&format!("&audioStreamIndex={i}"));
     }
-    if let Some(i) = subtitle_index {
-        p.push_str(&format!("&subtitleStreamIndex={i}"));
+    match subtitle_index {
+        Some(i) => p.push_str(&format!("&subtitleStreamIndex={i}")),
+        None => p.push_str("&subtitleStreamIndex=-1"),
     }
     p
 }
@@ -715,5 +716,14 @@ mod tests {
     fn auth_bodies_are_json() {
         assert_eq!(authenticate_by_name_body("alice", "p\"w"), r#"{"Pw":"p\"w","Username":"alice"}"#);
         assert_eq!(quick_connect_authenticate_body("s"), r#"{"Secret":"s"}"#);
+    }
+
+    #[test]
+    fn playback_info_sends_minus_one_when_no_subtitle_is_selected() {
+        let p = playback_info("u1", "item1", Some("ms1"), Some(1), None);
+        assert!(p.contains("&subtitleStreamIndex=-1"), "{p}");
+        let p2 = playback_info("u1", "item1", Some("ms1"), Some(1), Some(3));
+        assert!(p2.contains("&subtitleStreamIndex=3"), "{p2}");
+        assert!(!p2.contains("&subtitleStreamIndex=-1"), "{p2}");
     }
 }

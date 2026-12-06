@@ -680,6 +680,11 @@ mod tests {
             for subtype in [Some("movie"), Some("show"), Some("episode"), None] {
                 let heading = collection_noun(subtype);
                 let counts: Vec<_> = [1, 2, 5].into_iter().map(|n| collection_count(subtype, n)).collect();
+                if language == plx_os::i18n::Preference::Zh {
+                    assert!(counts.iter().all(|count| count.contains(heading)),
+                        "{} {subtype:?}: {heading:?} over {counts:?}", language.tag());
+                    continue;
+                }
                 assert!(counts.iter().any(|count| {
                     let noun = count.split_once(' ').map(|(_, noun)| noun.to_lowercase()).unwrap();
                     heading.to_lowercase().starts_with(&noun)

@@ -142,7 +142,10 @@ pub fn read_price_model(
         let bytes = std::fs::read(path).map_err(|e| format!("{}: {e}", path.display()))?;
         Face::parse(&bytes).ok_or_else(|| format!("{}: unreadable metrics tables", path.display()))
     };
-    Ok(WholePixelMeasure::new(face(regular)?, face(bold)?))
+    let cjk = std::fs::read(plx_base::paths::in_app_dir(CJK_FONT))
+        .ok()
+        .and_then(|bytes| Face::parse(&bytes));
+    Ok(WholePixelMeasure::new(face(regular)?, face(bold)?).with_cjk(cjk))
 }
 
 const VS_TEXT: &CStr = crate::gfx::glsl!("shaders/vs_text.vert");

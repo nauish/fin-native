@@ -222,14 +222,25 @@ pub fn plays_as_is(media: &Media, dev: &Device<'_>, raster_bound: &dyn Fn(&str) 
             .is_none_or(|n| { let a = &part.stream[n]; (dev.audio_ok)(&a.codec, a.channels, a.sampling_rate) })
 }
 
-/// The server's own stream (`Verdict::url`) with its subtitle replaced by a burn of `burn_subtitle`,
-/// or none: the server names no burn for a profile that draws text subtitles, and a re-encode shows
-/// only the server's burn (#49).
-pub fn server_stream(url: &str, burn_subtitle: Option<i64>) -> String {
+/// The server's own stream (`Verdict::url`) updated with the plan's subtitle burn, audio track,
+/// and video-copy permission: the server names no burn for a profile that draws text subtitles,
+/// and a mid-play audio switch must not reuse the initial audio track from `PlaybackInfo`.
+pub fn server_stream(
+    url: &str,
+    audio_index: Option<i64>,
+    burn_subtitle: Option<i64>,
+    copy_video: bool,
+) -> String {
     let mut url = without_param(&without_param(url, "SubtitleMethod"), "SubtitleStreamIndex");
+    if let Some(index) = audio_index {
+        url = super::paths::with_param(&url, "AudioStreamIndex", &index.to_string());
+    }
     if let Some(index) = burn_subtitle {
         append_param(&mut url, "SubtitleStreamIndex", &index.to_string());
         append_param(&mut url, "SubtitleMethod", "Encode");
+    }
+    if copy_video {
+        url = super::paths::with_param(&url, "AllowVideoStreamCopy", "true");
     }
     url
 }
@@ -452,11 +463,13 @@ mod tests {
     #[test]
     fn the_servers_stream_burns_the_planned_subtitle_and_nothing_else() {
         let url = "/v/stream.mkv?MediaSourceId=s&SubtitleStreamIndex=3&SubtitleMethod=Embed&TranscodeReasons=VideoBitrateNotSupported";
-        assert_eq!(server_stream(url, Some(5)),
+        assert_eq!(server_stream(url, None, Some(5), false),
                    "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported&SubtitleStreamIndex=5&SubtitleMethod=Encode");
-        assert_eq!(server_stream("/v/stream.mkv?MediaSourceId=s", Some(2)),
+        assert_eq!(server_stream("/v/stream.mkv?MediaSourceId=s", None, Some(2), false),
                    "/v/stream.mkv?MediaSourceId=s&SubtitleStreamIndex=2&SubtitleMethod=Encode");
-        assert_eq!(server_stream(url, None), "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported");
+        assert_eq!(server_stream(url, None, None, false), "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported");
+        assert_eq!(server_stream(url, Some(4), None, true),
+                   "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported&AudioStreamIndex=4&AllowVideoStreamCopy=true");
     }
 
     #[test]

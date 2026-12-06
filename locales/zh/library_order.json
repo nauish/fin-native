@@ -1,0 +1,19 @@
+{
+  "library_order.title": "媒體庫順序",
+  "library_order.value_server": "伺服器順序",
+  "library_order.value_first": "{title} 居首",
+  "library_order.row_detail": "選擇你收藏的媒體庫在首頁和媒體庫頂部的排列順序。",
+  "library_order.reset": "重置順序",
+  "library_order.state_idle": "按 OK 將 {title} 上移或下移。首頁和{kind}頁面頂部會按此順序顯示你收藏的媒體庫。",
+  "library_order.state_reset": "將你收藏的媒體庫恢復為你伺服器列出的順序。",
+  "library_order.state_moving": "正在移動 {title}。上、下鍵移動，OK 放在此處，返回鍵放回原處。",
+  "library_order.state_unnamed": "{title} 暫時無法移動：其伺服器尚未連線完成。",
+  "library_order.state_dropped": "{title} 現在在首頁為{home}，在{kind}頁面頂部為{header}。",
+  "library_order.state_confirm": "再按一次 OK，即可將你收藏的媒體庫恢復為你伺服器列出的順序。按其他任何鍵將保留你的順序。",
+  "library_order.state_reset_done": "你收藏的媒體庫已恢復為你伺服器列出的順序。",
+  "library_order.state_unsaved": "無法儲存此順序；它將在 PlxNative 重新啟動前有效。",
+  "library_order.preview_caption": "{kind} · 媒體庫頂部",
+  "library_order.preview_more": "放不下的媒體庫會收進 … 中。",
+  "library_order.state_idle_livetv": "按 OK 將 {title} 上移或下移。首頁會按此順序顯示你的最近頻道。",
+  "library_order.state_dropped_livetv": "{title} 現在在首頁為{home}。"
+}

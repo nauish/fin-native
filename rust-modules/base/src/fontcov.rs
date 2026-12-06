@@ -536,15 +536,51 @@ pub mod advances {
 
         /// `s` at pixel size `size`, one whole-pixel advance per character (see the item doc).
         pub fn width(&self, s: &str, size: i32) -> f32 {
+            self.width_with(s, size, None)
+        }
+
+        /// The same sum with the renderer's fallback rule: a character this face lacks is priced
+        /// with `fallback` when it carries it, and with `.notdef` otherwise.
+        pub fn width_with(&self, s: &str, size: i32, fallback: Option<&Face>) -> f32 {
             s.chars()
-                .map(|ch| {
-                    let g = self.glyph.get(&(ch as u32)).copied().unwrap_or(0) as usize;
-                    // Glyphs past `numberOfHMetrics` share the last advance (the `hmtx` rule).
-                    let units = self.advance.get(g).or(self.advance.last()).copied().unwrap_or(0);
-                    (units as f32 * size as f32 / self.upem).round()
+                .map(|ch| match self.units(ch) {
+                    Some(units) => self.px(units, size),
+                    None => fallback
+                        .and_then(|face| face.units(ch).map(|units| face.px(units, size)))
+                        .unwrap_or_else(|| self.px(self.notdef(), size)),
                 })
                 .sum()
         }
+
+        fn notdef(&self) -> u32 {
+            self.advance.first().copied().unwrap_or(0)
+        }
+
+        fn units(&self, ch: char) -> Option<u32> {
+            let g = self.glyph.get(&(ch as u32)).copied()? as usize;
+            self.advance.get(g).or(self.advance.last()).copied()
+        }
+
+        fn px(&self, units: u32, size: i32) -> f32 {
+            (units as f32 * size as f32 / self.upem).round()
+        }
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn shipped_width(s: &str, size: i32, bold: bool) -> f32 {
+        shipped(bold).width_with(s, size, Some(shipped_cjk()))
+    }
+
+    #[cfg(any(test, feature = "test-support"))]
+    fn shipped_cjk() -> &'static Face {
+        use std::sync::OnceLock;
+        static CJK: OnceLock<Face> = OnceLock::new();
+        CJK.get_or_init(|| {
+            let p = std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../pkg"))
+                .join("appfont-cjk.ttf");
+            let bytes = std::fs::read(&p).unwrap_or_else(|e| panic!("{}: {e}", p.display()));
+            Face::parse(&bytes).unwrap_or_else(|| panic!("{}: unreadable metrics tables", p.display()))
+        })
     }
 
     /// **The price model: the regular and the bold face, whole-pixel advances, a line `LINE_HEIGHT` x size.**
@@ -554,12 +590,18 @@ pub mod advances {
     pub struct WholePixelMeasure {
         regular: Face,
         bold: Face,
+        cjk: Option<Face>,
     }
 
     impl WholePixelMeasure {
         /// The model over `regular` (`appfont.ttf`) and `bold` (`appfont-bold.ttf`).
         pub fn new(regular: Face, bold: Face) -> WholePixelMeasure {
-            WholePixelMeasure { regular, bold }
+            WholePixelMeasure { regular, bold, cjk: None }
+        }
+
+        pub fn with_cjk(mut self, cjk: Option<Face>) -> Self {
+            self.cjk = cjk;
+            self
         }
 
         /// The face a text of weight `bold` is measured with.
@@ -569,6 +611,10 @@ pub mod advances {
             } else {
                 &self.regular
             }
+        }
+
+        pub fn text_width(&self, s: &str, size: i32, bold: bool) -> f32 {
+            self.face(bold).width_with(s, size, self.cjk.as_ref())
         }
     }
 

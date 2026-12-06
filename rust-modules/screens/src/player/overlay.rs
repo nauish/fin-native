@@ -534,6 +534,7 @@ impl PlayerOverlayScreen {
                         // the transport keeps a menu's read time rather than starting to close
                         self.moved(fx);
                     } else {
+                        p.mark_dismissing();
                         self.dismiss(fx);
                         self.closing(fx);
                     }

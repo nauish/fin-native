@@ -258,7 +258,7 @@ impl JfBackend {
         let mut p = transcode::plan(m, spec, &dev)?;
         if let Some(v) = server {
             if p.copy_video == !v.video_encode && p.copy_audio == !v.audio_encode {
-                p.server_url = v.url.map(|u| transcode::server_stream(&u, p.burn_subtitle));
+                p.server_url = v.url.map(|u| transcode::server_stream(&u, p.audio_index, p.burn_subtitle, p.copy_video));
             }
         }
         Some((c, p))
@@ -466,6 +466,7 @@ fn this_device(caps: &plx_os::devcaps::Caps) -> playback_info::Device<'_> {
         rows: vec![("vp9", caps.vp9_row.0, caps.vp9_row.1), ("av1", caps.av1_row.0, caps.av1_row.1)],
         vp9_bit_depth: caps.vp9_bit_depth,
         audio: &caps.audio,
+        audio_channels: caps.audio_channels.iter().map(|(k, &v)| (k.as_str(), i64::from(v))).collect(),
         converted_audio: if plx_os::devcaps::tv_audio_conversion() { playback_info::CONVERTED_AUDIO } else { "" },
         audio_target: audio_encode_target(caps),
     }

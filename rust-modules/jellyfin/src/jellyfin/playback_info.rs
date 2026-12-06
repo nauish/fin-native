@@ -58,6 +58,10 @@ pub struct Device<'a> {
     pub vp9_bit_depth: u32,
     /// Audio codecs the device decodes, comma-separated.
     pub audio: &'a str,
+    /// Per-codec audio channel ceilings from the device table (e.g. `("opus", 2)`). Emitted as
+    /// `VideoAudio` `CodecProfiles` for codecs the TV decodes natively (skipped for codecs in
+    /// `converted_audio`, since on-TV conversion folds channels to 5.1 AC3).
+    pub audio_channels: Vec<(&'a str, i64)>,
     /// Audio codecs the app converts to AC3 itself ("Convert audio: on the TV"), in the server's
     /// names, or empty while that is off. Offered for direct play only: the server never has to
     /// encode to them.
@@ -68,9 +72,9 @@ pub struct Device<'a> {
 
 /// What "Convert audio: on the TV" converts (`devcaps::TV_CONVERTED_AUDIO_CODECS`), as Jellyfin
 /// names it: it spells PCM by sample layout, and its direct-play match is by exact name. DTS is
-/// left out: the set's own list already offers it, and the app converts a DTS track only after the
-/// set refuses it, which this profile cannot express.
-pub const CONVERTED_AUDIO: &str = "truehd,flac,alac,opus,vorbis,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_bluray,pcm_dvd";
+/// included because newer LG TVs (CX/C1/C2+) omit `dts` from their native audio list, and the
+/// dedup loop in [`device_profile`] avoids listing it twice on sets that already have it.
+pub const CONVERTED_AUDIO: &str = "truehd,flac,alac,opus,vorbis,dts,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_bluray,pcm_dvd";
 
 /// The audio codecs a server may be asked to encode to.
 const TRANSCODE_AUDIO: [&str; 4] = ["aac", "ac3", "eac3", "dts"];
@@ -141,6 +145,24 @@ fn codec_profiles(d: &Device<'_>) -> Vec<Value> {
         if !conditions.is_empty() {
             out.push(json!({"Type": "Video", "Codec": codec, "Conditions": conditions}));
         }
+    }
+    let mut audio_limits: Vec<(&str, i64)> = d
+        .audio_channels
+        .iter()
+        .copied()
+        .filter(|&(codec, ch)| {
+            ch > 0
+                && d.audio.split(',').any(|a| a == codec)
+                && !d.converted_audio.split(',').any(|c| c == codec)
+        })
+        .collect();
+    audio_limits.sort_by_key(|&(codec, _)| codec);
+    for (codec, ch) in audio_limits {
+        out.push(json!({
+            "Type": "VideoAudio",
+            "Codec": codec,
+            "Conditions": [{"Condition": "LessThanEqual", "Property": "AudioChannels", "Value": ch.to_string(), "IsRequired": false}]
+        }));
     }
     out
 }
@@ -217,7 +239,8 @@ pub fn verdict(r: &Response, media_source_id: Option<&str>, encoders: Encoders) 
     let reasons: Vec<String> = url
         .as_deref()
         .and_then(|u| super::paths::query_value(u, "TranscodeReasons"))
-        .map(|v| v.split(',').map(str::to_string).collect())
+        .map(|v| v.replace("%2C", ",").replace("%2c", ","))
+        .map(|v| v.split(',').filter(|s| !s.is_empty()).map(str::to_string).collect())
         .unwrap_or_default();
     let has = |set: &[&str]| reasons.iter().any(|r| set.contains(&r.as_str()));
     Some(Verdict {
@@ -243,6 +266,7 @@ mod tests {
             rows: vec![],
             vp9_bit_depth: 8,
             audio: "aac,ac3,eac3",
+            audio_channels: vec![],
             converted_audio: "",
             audio_target: "aac",
         }
@@ -268,7 +292,7 @@ mod tests {
         let p = device_profile(&d);
         assert_eq!(
             p["DirectPlayProfiles"][0]["AudioCodec"],
-            "aac,ac3,eac3,flac,opus,vorbis,truehd,alac,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_bluray,pcm_dvd"
+            "aac,ac3,eac3,flac,opus,vorbis,truehd,alac,dts,pcm_s16le,pcm_s16be,pcm_s24le,pcm_s24be,pcm_s32le,pcm_s32be,pcm_f32le,pcm_bluray,pcm_dvd"
         );
         assert_eq!(p["TranscodingProfiles"][0]["AudioCodec"], "aac,ac3,eac3");
         let p = device_profile(&Device { audio: "aac,ac3,eac3,flac,opus,vorbis", ..device() });
@@ -403,5 +427,64 @@ mod tests {
         let u = with_param("/videos/x/stream.mkv?PlaySessionId=srv&a=1", "playSessionId", "ours");
         assert_eq!(u, "/videos/x/stream.mkv?a=1&playSessionId=ours");
         assert_eq!(with_param("/v", "k", "1"), "/v?k=1");
+    }
+
+    #[test]
+    fn url_encoded_transcode_reasons_split_into_audio_and_video_verdicts() {
+        let r: Response = serde_json::from_str(r#"{"MediaSources":[{"Id":"m","SupportsDirectPlay":false,
+            "TranscodingUrl":"/videos/x/stream.mkv?TranscodeReasons=AudioCodecNotSupported%2CAudioChannelsNotSupported"}]}"#).unwrap();
+        let v = verdict(&r, None, Encoders::ALL).unwrap();
+        assert!(!v.direct_play && !v.video_encode && v.audio_encode);
+        assert_eq!(v.reasons, ["AudioCodecNotSupported", "AudioChannelsNotSupported"]);
+
+        let r2: Response = serde_json::from_str(r#"{"MediaSources":[{"Id":"m","SupportsDirectPlay":false,
+            "TranscodingUrl":"/videos/x/stream.mkv?TranscodeReasons=ContainerNotSupported%2cAudioCodecNotSupported"}]}"#).unwrap();
+        let v2 = verdict(&r2, None, Encoders::ALL).unwrap();
+        assert!(!v2.direct_play && !v2.video_encode && v2.audio_encode);
+    }
+
+    #[test]
+    fn audio_channel_limits_are_emitted_when_tv_conversion_is_off_only() {
+        let off = device_profile(&Device {
+            audio: "aac,ac3,eac3,opus",
+            audio_channels: vec![("opus", 2), ("aac", 6)],
+            converted_audio: "",
+            ..device()
+        });
+        let audio_profiles: Vec<&Value> = off["CodecProfiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["Type"] == "VideoAudio")
+            .collect();
+        assert_eq!(audio_profiles.len(), 2);
+        assert_eq!(audio_profiles[0]["Codec"], "aac");
+        assert_eq!(audio_profiles[0]["Conditions"][0]["Value"], "6");
+        assert_eq!(audio_profiles[1]["Codec"], "opus");
+        assert_eq!(audio_profiles[1]["Conditions"][0]["Value"], "2");
+
+        // With on-TV conversion enabled, opus is converted (and folds channels), while aac stays native-capped.
+        let on = device_profile(&Device {
+            audio: "aac,ac3,eac3,opus",
+            audio_channels: vec![("opus", 2), ("aac", 6)],
+            converted_audio: CONVERTED_AUDIO,
+            ..device()
+        });
+        let on_audio_profiles: Vec<&str> = on["CodecProfiles"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|p| p["Type"] == "VideoAudio")
+            .filter_map(|p| p["Codec"].as_str())
+            .collect();
+        assert_eq!(on_audio_profiles, ["aac"]);
+        assert!(
+            on["DirectPlayProfiles"][0]["AudioCodec"]
+                .as_str()
+                .unwrap()
+                .split(',')
+                .any(|c| c == "dts"),
+            "DTS is offered for direct play on non-DTS TVs when on-TV audio conversion is enabled"
+        );
     }
 }

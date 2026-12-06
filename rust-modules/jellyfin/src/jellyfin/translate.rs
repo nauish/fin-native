@@ -776,8 +776,22 @@ fn stream(item_id: &str, src: &MediaSourceInfo, m: &MediaStream) -> Option<Strea
     // A sidecar subtitle is fetched as a file. Plex keys only external files this way; text tracks
     // muxed into the container are demuxed by the player, so they keep an empty key here too.
     if stream_type == 3 && m.is_external {
-        let fmt = if s.codec == "ass" { "ass" } else { "srt" };
-        s.key = paths::subtitle_file(&normalize(item_id), &src.id, m.index, fmt);
+        let server_path = m
+            .delivery_url
+            .as_deref()
+            .and_then(|u| u.split('?').next())
+            .filter(|p| p.starts_with("/Videos/") && p.contains("/Subtitles/"));
+        s.key = match server_path {
+            Some(path) => path.to_string(),
+            None => {
+                let fmt = match s.codec.as_str() {
+                    "ass" => "ass",
+                    "vtt" => "vtt",
+                    _ => "srt",
+                };
+                paths::subtitle_file(&normalize(item_id), &src.id, m.index, fmt)
+            }
+        };
     }
     Some(s)
 }
@@ -1066,6 +1080,25 @@ mod tests {
         assert_eq!(streams.iter().map(|s| (s.index, s.id)).collect::<Vec<_>>(), [(0, 1), (1, 2)]);
         assert_eq!(streams.iter().map(|s| stream_index(s.id)).collect::<Vec<_>>(), [Some(0), Some(1)]);
         assert_eq!(stream_index(0), None);
+    }
+
+    #[test]
+    fn external_vtt_and_ass_subtitles_keep_their_extensions() {
+        let ids = SectionIds::new();
+        let ctx = Ctx { sections: &ids, section_guid: None };
+        let raw = r#"{"Id":"ab12","Name":"Film","Type":"Movie","MediaSources":[{"Id":"ms1","Container":"mkv","MediaStreams":[
+            {"Type":"Subtitle","Index":0,"Codec":"subrip","Language":"eng","IsExternal":true,"DeliveryUrl":"/Videos/ab12/ms1/Subtitles/0/0/Stream.srt?api_key=old"},
+            {"Type":"Subtitle","Index":2,"Codec":"webvtt","Language":"eng","IsExternal":true},
+            {"Type":"Subtitle","Index":3,"Codec":"ass","Language":"eng","IsExternal":true}
+        ]}]}"#;
+        let m = metadata(&parse(raw), &ctx).unwrap();
+        let subs = &m.media[0].part[0].stream;
+        assert_eq!((subs[0].id, subs[0].index), (1, 0), "0-based Jellyfin index becomes non-zero app id");
+        assert_eq!(subs[0].key, "/Videos/ab12/ms1/Subtitles/0/0/Stream.srt");
+        assert_eq!((subs[1].id, subs[1].index), (3, 2));
+        assert_eq!(subs[1].key, "/Videos/ab12/ms1/Subtitles/2/0/Stream.vtt");
+        assert_eq!((subs[2].id, subs[2].index), (4, 3));
+        assert_eq!(subs[2].key, "/Videos/ab12/ms1/Subtitles/3/0/Stream.ass");
     }
 
     #[test]

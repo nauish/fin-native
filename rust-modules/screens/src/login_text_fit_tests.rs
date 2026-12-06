@@ -142,7 +142,7 @@ fn the_signed_in_reason_names_the_account_on_one_line_for_every_name_length() {
             assert!(!rest.contains('\n') && !first.contains('\n'), "{language:?} {name}");
             let width = ShippedMeasure.width_str(first, plx_ui::theme::size::BODY, false);
             assert!(width <= column, "{language:?} {name}: line 1 is {width}px of {column}px: {first:?}");
-            assert!(first.ends_with('.'), "{language:?} {name}: the sentence keeps its period: {first:?}");
+            assert!(first.ends_with('.') || first.ends_with('。'), "{language:?} {name}: the sentence keeps its period: {first:?}");
             if name == "alexandra" {
                 assert_eq!(reason, msg::browse_auth_no_servers_signed_in_as(name), "a short name is untouched");
             }

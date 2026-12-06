@@ -425,9 +425,8 @@ jobs:
     needs: changes
     if: needs.changes.outputs.gated == 'true'
     runs-on: ubuntu-24.04
-    # Measured max 4.6 min over the last 40 successful runs of the old serial recipe (it runs its steps
-    # concurrently now, so it is much shorter); limit ~2x, rounded up to 5 (unset = 360).
-    timeout-minutes: 10
+    # Cold cache in a new private repo needs >10 min.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -538,8 +537,8 @@ jobs:
     # linux-aarch64 for this release — there is NO linux-x86_64 build, so ubuntu-latest cannot
     # obtain the toolchain at all. See the Makefile's NDK bootstrap block.
     runs-on: ubuntu-24.04-arm
-    # Measured max 5.0 min over the last 40 successful runs; limit ~2x, rounded up to 5 (unset = 360).
-    timeout-minutes: 10
+    # Cold cache in a new private repo needs >10 min for FFmpeg + Rust armv7.
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

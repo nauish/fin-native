@@ -521,6 +521,9 @@ pub struct TrackCore {
     tab: c_int, // 0=Audio, 1=Subtitles
     active_audio: c_int, // index into the playing item's audio list
     active_sub: c_int, // -1 = Off, else index into the playing item's subs list
+    /// Set once the panel has emitted a closing commit (`keep_open == false`): prevents the live
+    /// poll from snapping the checkmark back to the pre-commit state during the dismiss animation.
+    dismissing: bool,
     /// Forced only is the mode ([`plx_media::route::cur_sub_mode`]). `active_sub` is then the
     /// forced track it drew (or -1 when none matched) and is NOT what the root checks: the
     /// checkmark sits on the Forced only row alone ([`Self::checked_sub`]).
@@ -828,6 +831,7 @@ impl TrackCore {
         let (audio, sub) = Self::derive_active(ps, meta);
         self.active_audio = audio;
         self.active_sub = sub;
+        self.dismissing = false;
         self.forced_only = Self::derive_forced_only(ps);
         self.forced_lang = plx_media::route::forced_only_lang(ps).to_string();
         self.read_item_sidecars(meta);
@@ -1479,6 +1483,7 @@ impl TrackMenuState {
             tab,
             active_audio: 0,
             active_sub: -1,
+            dismissing: false,
             forced_only: false,
             forced_lang: String::new(),
             offset_ms: plx_media::player::subtitle_offset_ms(),
@@ -1604,7 +1609,16 @@ impl TrackMenuState {
     /// holds ([`SubSig::page_availability`]: the renderer, or whether Style is shown / locked), so a
     /// Style page never outlives the renderer or the lock its Size and Position rows were built for
     /// while a track list or enhancement change it does not read leaves it alone.
+    /// Mark this menu as closing after a track pick (`keep_open == false`) so `poll_subtitle_state`
+    /// does not overwrite the optimistic checkmark with a stale pre-commit session value.
+    pub fn mark_dismissing(&mut self) {
+        self.dismissing = true;
+    }
+
     fn poll_subtitle_state(&mut self, ps: &plx_media::route::PlaybackSession, meta: metadata::MetadataView<'_>) {
+        if self.dismissing {
+            return;
+        }
         let live_sub = TrackCore::derive_active_sub(ps, meta);
         let live_forced = TrackCore::derive_forced_only(ps);
         let live_lang = plx_media::route::forced_only_lang(ps);
@@ -5196,6 +5210,7 @@ mod focus_tests {
             tab: 0,
             active_audio: 0,
             active_sub: -1,
+            dismissing: false,
             forced_only: false,
             forced_lang: String::new(),
             offset_ms: 0,
@@ -7351,6 +7366,36 @@ mod classic_placement_tests {
         assert_eq!(a.size, SubtitleSize::Large);
         assert_eq!(b.size, SubtitleSize::Small);
         assert_eq!(a.position, SubtitlePosition::Low);
+    }
+
+    #[test]
+    fn closing_after_external_subtitle_pick_does_not_snap_back_to_off() {
+        let _serial = plx_base::testlock::serial();
+        let ps = plx_media::route::PlaybackSession::IDLE;
+        let mut ext = super::tests::stream(3, 3, "English", "eng", "srt");
+        ext.external = true;
+        ext.key = "/Videos/abc/ms1/Subtitles/3/0/Stream.srt".into();
+        let store = super::tests::store_with(vec![ext]);
+        let mut menu = TrackMenuState::new_with(&ps, store.view(), 1, vec!["eng".into()], false);
+        assert_eq!(menu.active_sub(), -1, "starts Off");
+        let TrackOk::Commit { commit, keep_open } = menu.commit_sub_track(0, store.view()) else {
+            panic!("expected Commit");
+        };
+        assert!(!keep_open);
+        assert!(matches!(
+            commit,
+            TrackCommit::Subtitle {
+                render_ordinal: -1,
+                stream_id: 3,
+                sidecar_key: Some(_),
+                ..
+            }
+        ));
+        menu.mark_dismissing();
+        // Even if update() ticks while closing before PlaybackSession reflects the commit,
+        // active_sub must stay on the picked external subtitle instead of snapping back to Off.
+        menu.update(0.016, &plx_ui::fixture::FixtureMeasure, &ps, store.view());
+        assert_eq!(menu.active_sub(), 0);
     }
 
     #[test]

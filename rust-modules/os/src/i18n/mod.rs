@@ -214,6 +214,7 @@ impl LocaleContext {
             Language::Hr => format!("{name} {year}."),
             Language::Ca | Language::Pt => format!("{name} de {year}"),
             Language::Ru | Language::Be => format!("{name} {year}\u{a0}г."),
+            Language::Zh => format!("{year}年{name}"),
             _ => format!("{name} {year}"),
         })
     }
@@ -243,6 +244,11 @@ impl LocaleContext {
                 MonthWidth::Long => &HU_LONG,
             };
             return Some(format!("{} {day}.", names[i]));
+        }
+        // Chinese puts the month first, and both widths use the same numeric month name:
+        // "3月12日".
+        if self.language == Language::Zh {
+            return Some(format!("{}{day}日", ZH_MONTHS[i]));
         }
         let (names, joiner) = month_names(self.language, width);
         Some(format!("{day}{joiner}{}", names[i]))
@@ -295,6 +301,7 @@ fn month_names(language: Language, width: MonthWidth) -> (&'static [&'static str
         (Language::Hr, MonthWidth::Long) => (&HR_GENITIVE, ". "),
         (Language::Sq, MonthWidth::Medium) => (&SQ_MEDIUM, " "),
         (Language::Sq, MonthWidth::Long) => (&SQ_LONG, " "),
+        (Language::Zh, MonthWidth::Medium | MonthWidth::Long) => (&ZH_MONTHS, ""),
     }
 }
 
@@ -457,6 +464,12 @@ const EN_MEDIUM: [&str; 12] =
 const EN_LONG: [&str; 12] = [
     "January", "February", "March", "April", "May", "June", "July", "August", "September",
     "October", "November", "December",
+];
+/// CLDR `zh` month names: Chinese spells months with the month number and 月 in both widths,
+/// which is why the tables are not alphabetic and the caption tests exempt them from the
+/// "no digits in a month name" rule.
+const ZH_MONTHS: [&str; 12] = [
+    "1月", "2月", "3月", "4月", "5月", "6月", "7月", "8月", "9月", "10月", "11月", "12月",
 ];
 const ES_MEDIUM: [&str; 12] =
     ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sept", "oct", "nov", "dic"];

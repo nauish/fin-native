@@ -362,7 +362,7 @@ mod tests {
         let (code,out,err) = go(&["--hud-info"], &|_| panic!("info read a file"), &never);
         assert_eq!((code,err.as_str()),(0,""));
         let info: serde_json::Value = serde_json::from_str(&out).unwrap();
-        assert_eq!(info["languages"].as_array().unwrap().len(),14);
+        assert_eq!(info["languages"].as_array().unwrap().len(),15);
         let (code,out,err) = go(&["--hud-inspect","ref.json","--lang","de"], &serve(REFERENCE_FIXTURE), &shipped);
         assert_eq!((code,err.as_str()),(0,""));
         let info: serde_json::Value = serde_json::from_str(&out).unwrap();
@@ -538,7 +538,7 @@ mod tests {
             (&["--hud-lint", "p.json", "--format", "xml"], "--format is text or json, not \"xml\""),
             (&["--hud-lint", "p.json", "--format", "json", "--format", "text"], "--format given twice"),
             (&["--hud-lint", "p.json", "--lang"], "--lang needs a value"),
-            (&["--hud-lint", "p.json", "--lang", "xx"], "--lang is all or one of en es be ca fr it pt de hu ru pl nl hr sq, not"),
+            (&["--hud-lint", "p.json", "--lang", "xx"], "--lang is all or one of en es be ca fr it pt de hu ru pl nl hr sq zh, not"),
             (&["--hud-lint", "p.json", "--lang", "system"], "not \"system\""),
             (&["--hud-lint", "p.json", "--lang", "de", "--lang", "fr"], "--lang given twice"),
             (&["--hud-export"], "--hud-export needs a package id"),
@@ -640,7 +640,7 @@ mod tests {
         let all = widths(&["--lang", "all"]);
         assert!(de > 0, "a compile measures text");
         assert_eq!(widths(&[]), all, "all is the default");
-        let tags = ["en", "es", "be", "ca", "fr", "it", "pt", "de", "hu", "ru", "pl", "nl", "hr", "sq"];
+        let tags = ["en", "es", "be", "ca", "fr", "it", "pt", "de", "hu", "ru", "pl", "nl", "hr", "sq", "zh"];
         let each: usize = tags.iter().map(|tag| widths(&["--lang", tag])).sum();
         assert_eq!(all, each, "the all run is the fourteen single-language runs");
         assert!(all > de);

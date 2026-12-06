@@ -1,0 +1,13 @@
+{
+  "settings.playback.instant_dpad_seeking": "即時方向鍵跳轉",
+  "settings.playback.instant_dpad_seeking.copy": "控制欄隱藏時，左右鍵按跳轉間隔快進或快退。控制欄顯示時，OK 鍵確認。關閉後保持先喚起控制欄的導航方式。",
+  "settings.playback.instant_dpad_seeking.off": "關",
+  "settings.playback.instant_dpad_seeking.on": "開",
+  "settings.playback.dolby_vision": "Dolby Vision",
+  "settings.playback.dolby_vision.copy": "自動會在電視支援時使用 Dolby Vision。關閉則改為播放 HDR10 層。沒有 HDR10 層的檔案會由你的 Plex 伺服器轉碼，可能無法播放。",
+  "settings.playback.dolby_vision.off": "關",
+  "settings.playback.uri_engine": "播放引擎",
+  "settings.playback.uri_engine.copy": "實驗性：由電視自行串流檔案。控制方式保持不變。若失敗，影片將以標準模式重新開始。部分影片始終使用標準模式。",
+  "settings.playback.uri_engine.off": "標準",
+  "settings.playback.uri_engine.on": "實驗性"
+}

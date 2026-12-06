@@ -497,7 +497,7 @@ mod tests {
     #[test]
     fn the_ceilings_are_the_maximum_over_every_state_of_classic_and_the_reference_in_every_language() {
         let rows = every_row();
-        assert_eq!(rows.len(), 420, "classic 18 states x 14 languages, the reference 12 x 14");
+        assert_eq!(rows.len(), 450, "classic 18 states x 15 languages, the reference 12 x 15");
         for (class, sources) in SOURCES {
             let of_class: Vec<&Row> = rows.iter().filter(|r| r.class == class).collect();
             assert!(!of_class.is_empty(), "{}: no state", class.name());
