@@ -1085,7 +1085,7 @@ mod tests {
     #[test]
     fn external_vtt_and_ass_subtitles_keep_their_extensions() {
         let ids = SectionIds::new();
-        let ctx = Ctx { sections: &ids, section_guid: None };
+        let ctx = Ctx { sections: &ids, section_guid: None, user_id: "" };
         let raw = r#"{"Id":"ab12","Name":"Film","Type":"Movie","MediaSources":[{"Id":"ms1","Container":"mkv","MediaStreams":[
             {"Type":"Subtitle","Index":0,"Codec":"subrip","Language":"eng","IsExternal":true,"DeliveryUrl":"/Videos/ab12/ms1/Subtitles/0/0/Stream.srt?api_key=old"},
             {"Type":"Subtitle","Index":2,"Codec":"webvtt","Language":"eng","IsExternal":true},
