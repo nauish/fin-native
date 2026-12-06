@@ -1,8 +1,10 @@
-{"updated":"2026-12-06T04:21:41Z",
+{"updated":"2026-12-06T04:22:14Z",
 "ci":[
 {"id":47607121956,"at":"2026-12-06T04:13:20Z","sha":"47e6dadcf","title":"Fix Ctx user_id in translate test and shorten audio selection off text","pr":null,"conclusion":"success","attempt":1,"jobs":{"which gates apply":5,"host harness tests":304,"host unit tests (hostsim)":274,"host lint + type-checks":200,"host python/shell/C gates":396,"host unit tests (default features)":473,"armv7 cross-build and artifact assertions":440,"cross-build (armv7) + artifact assertions":3,"host checks (NOT a device gate)":6}}
 ],
-"sim":[],
+"sim":[
+{"id":47607121965,"at":"2026-12-06T04:13:20Z","sha":"47e6dadcf","title":"Fix Ctx user_id in translate test and shorten audio selection off text","pr":null,"conclusion":"failure","attempt":1,"jobs":{"Windows launcher syntax":20,"macOS tests against bundled FFmpeg and ASS":517,"Linux simulator build + launch":396},"failed":["macOS simulator build + launch"]}
+],
 "nightly":[],
 "cancelled":{},
 "daily":[],
