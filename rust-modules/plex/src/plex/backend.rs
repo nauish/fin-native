@@ -204,6 +204,12 @@ pub trait Backend: Send + Sync {
     fn conversion_keeps_file_time(&self) -> bool {
         false
     }
+    /// Whether the backend's progressive MKV remux can mux an embedded subtitle stream directly
+    /// (`SubtitleMethod=Embed` on Jellyfin) so the main demuxer decodes and draws it with no video
+    /// re-encode and no side-reader duplicate read. Plex's `start.mkv` cannot.
+    fn remux_embeds_subtitles(&self) -> bool {
+        false
+    }
     /// Stop the encoder for `session` (`Client::transcode_stop` and `transcode_stop_physical`).
     fn transcode_stop(&self, session: &str) -> bool {
         false

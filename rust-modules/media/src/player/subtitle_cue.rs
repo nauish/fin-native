@@ -80,6 +80,23 @@ impl<'a> SubCue<'a> {
 }
 
 impl SubCue<'_> {
+    /// Remap the cue's track ordinal (used when a remux carries a single muxed subtitle stream at
+    /// position 0 whose menu/renderer ordinal in the original item is non-zero).
+    pub(crate) fn with_track(self, track: i32) -> Self {
+        match self {
+            SubCue::Text { start, end, payload, identity, .. } => {
+                SubCue::Text { track, start, end, payload, identity }
+            }
+            SubCue::Ass { start, end, payload, .. } => {
+                SubCue::Ass { track, start, end, payload }
+            }
+            SubCue::BitmapSet { pts, cw, ch, rects, total_rects, until, .. } => {
+                SubCue::BitmapSet { track, pts, cw, ch, rects, total_rects, until }
+            }
+            SubCue::BitmapClear { pts, .. } => SubCue::BitmapClear { track, pts },
+        }
+    }
+
     /// Hand the cue to the render store. `ass_generation` is the `ass_source::begin` token a
     /// `Text` or `Ass` cue is pushed under; the image kinds ignore it.
     pub(crate) fn push(self, ass_generation: u64, retention: plx_playback_contract::subtitle::CaptionRetention) {
@@ -169,18 +186,33 @@ pub(crate) fn source_inventory(
     kinds: &[PresentationTrack],
     manifest: plx_media_codecs::subtitle_extract::Manifest,
 ) -> super::ass_source::SourceInventory {
+    source_inventory_mapped(media_key, kinds, manifest, None)
+}
+
+/// [`source_inventory`] with an optional track-ordinal override when a remux carries a single
+/// muxed subtitle stream whose original menu/renderer ordinal is non-zero.
+pub(crate) fn source_inventory_mapped(
+    media_key: &str,
+    kinds: &[PresentationTrack],
+    manifest: plx_media_codecs::subtitle_extract::Manifest,
+    single_track_ordinal: Option<i32>,
+) -> super::ass_source::SourceInventory {
     use super::{ass::Font, ass_source};
     let mut headers = Vec::new();
     let mut text_tracks = 0;
     for (track, (kind, authored)) in kinds.iter().zip(manifest.headers).enumerate() {
+        let mapped = match single_track_ordinal {
+            Some(ord) if kinds.len() == 1 => ord,
+            _ => track as i32,
+        };
         match kind {
             PresentationTrack::Text(dialect) => {
-                headers.push((track as i32, ass_source::TrackHeader::Text(*dialect)));
+                headers.push((mapped, ass_source::TrackHeader::Text(*dialect)));
                 text_tracks += 1;
             }
             PresentationTrack::Ass => {
                 if let Some(header) = authored {
-                    headers.push((track as i32, ass_source::TrackHeader::Authored(header)));
+                    headers.push((mapped, ass_source::TrackHeader::Authored(header)));
                 }
             }
             PresentationTrack::Bitmap => {}
@@ -317,5 +349,15 @@ mod tests {
             }
             _ => panic!("ASS stays authored"),
         }
+    }
+
+    #[test]
+    fn with_track_remaps_single_remux_subtitle_ordinal() {
+        let bmp = SubCue::BitmapClear { track: 0, pts: 42 }.with_track(5);
+        assert!(matches!(bmp, SubCue::BitmapClear { track: 5, pts: 42 }));
+        let txt = SubCue::Text {
+            track: 0, start: 1, end: 2, payload: std::borrow::Cow::Borrowed(b"hi"), identity: 7,
+        }.with_track(5);
+        assert!(matches!(txt, SubCue::Text { track: 5, start: 1, end: 2, identity: 7, .. }));
     }
 }

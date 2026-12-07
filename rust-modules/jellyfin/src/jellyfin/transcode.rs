@@ -48,6 +48,7 @@ pub struct Plan {
     pub copy_video: bool,
     pub copy_audio: bool,
     pub audio_index: Option<i64>,
+    pub embed_subtitle: Option<i64>,
     pub burn_subtitle: Option<i64>,
     pub ceiling: Option<Ceiling>,
     pub start_ticks: i64,
@@ -69,6 +70,7 @@ impl Plan {
             copy_video: self.copy_video,
             copy_audio: self.copy_audio,
             audio_index: self.audio_index,
+            embed_subtitle: self.embed_subtitle,
             burn_subtitle: self.burn_subtitle,
             max_bitrate: self.ceiling.map(|c| c.max_kbps.saturating_mul(1000)),
             max_width: self.ceiling.map(|c| c.max_w),
@@ -137,6 +139,8 @@ pub fn plan(mut m: Metadata, spec: &TranscodeSpec<'_>, dev: &Device<'_>) -> Opti
     let mut video = None;
     let mut audio = None;
     let audio_at = pick_audio(&streams, spec.audio_stream_id);
+    let sub_is_embedded = spec.subtitle_stream_id > 0
+        && streams.iter().any(|s| s.stream_type == 3 && s.id == spec.subtitle_stream_id && s.key.is_empty());
     for (n, s) in streams.into_iter().enumerate() {
         if s.stream_type == 1 && video.is_none() {
             video = Some(s);
@@ -171,7 +175,14 @@ pub fn plan(mut m: Metadata, spec: &TranscodeSpec<'_>, dev: &Device<'_>) -> Opti
     };
     let audio_index = audio.as_ref().map(|a| a.index);
 
-    let burn = super::translate::stream_index(spec.subtitle_stream_id).filter(|_| !spec.client_subtitles);
+    let sub_index = super::translate::stream_index(spec.subtitle_stream_id);
+    let (embed_subtitle, burn) = if c.remux && spec.client_subtitles && sub_is_embedded {
+        (sub_index, None)
+    } else if !spec.client_subtitles {
+        (None, sub_index)
+    } else {
+        (None, None)
+    };
     let start_ticks = match spec.offset {
         TranscodeOffset::Fresh => 0,
         TranscodeOffset::AtMicros(us) => ms_to_ticks(us / 1000),
@@ -195,6 +206,7 @@ pub fn plan(mut m: Metadata, spec: &TranscodeSpec<'_>, dev: &Device<'_>) -> Opti
         copy_video,
         copy_audio,
         audio_index,
+        embed_subtitle,
         burn_subtitle: burn,
         // A ceiling makes Jellyfin re-encode a source above it, so a copied stream carries none.
         ceiling: if copy_video { None } else { c.ceiling },
@@ -228,6 +240,7 @@ pub fn plays_as_is(media: &Media, dev: &Device<'_>, raster_bound: &dyn Fn(&str) 
 pub fn server_stream(
     url: &str,
     audio_index: Option<i64>,
+    embed_subtitle: Option<i64>,
     burn_subtitle: Option<i64>,
     copy_video: bool,
 ) -> String {
@@ -235,7 +248,10 @@ pub fn server_stream(
     if let Some(index) = audio_index {
         url = super::paths::with_param(&url, "AudioStreamIndex", &index.to_string());
     }
-    if let Some(index) = burn_subtitle {
+    if let Some(index) = embed_subtitle {
+        append_param(&mut url, "SubtitleStreamIndex", &index.to_string());
+        append_param(&mut url, "SubtitleMethod", "Embed");
+    } else if let Some(index) = burn_subtitle {
         append_param(&mut url, "SubtitleStreamIndex", &index.to_string());
         append_param(&mut url, "SubtitleMethod", "Encode");
     }
@@ -463,13 +479,15 @@ mod tests {
     #[test]
     fn the_servers_stream_burns_the_planned_subtitle_and_nothing_else() {
         let url = "/v/stream.mkv?MediaSourceId=s&SubtitleStreamIndex=3&SubtitleMethod=Embed&TranscodeReasons=VideoBitrateNotSupported";
-        assert_eq!(server_stream(url, None, Some(5), false),
+        assert_eq!(server_stream(url, None, None, Some(5), false),
                    "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported&SubtitleStreamIndex=5&SubtitleMethod=Encode");
-        assert_eq!(server_stream("/v/stream.mkv?MediaSourceId=s", None, Some(2), false),
+        assert_eq!(server_stream("/v/stream.mkv?MediaSourceId=s", None, None, Some(2), false),
                    "/v/stream.mkv?MediaSourceId=s&SubtitleStreamIndex=2&SubtitleMethod=Encode");
-        assert_eq!(server_stream(url, None, None, false), "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported");
-        assert_eq!(server_stream(url, Some(4), None, true),
+        assert_eq!(server_stream(url, None, None, None, false), "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported");
+        assert_eq!(server_stream(url, Some(4), None, None, true),
                    "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported&AudioStreamIndex=4&AllowVideoStreamCopy=true");
+        assert_eq!(server_stream(url, Some(4), Some(9), None, true),
+                   "/v/stream.mkv?MediaSourceId=s&TranscodeReasons=VideoBitrateNotSupported&AudioStreamIndex=4&SubtitleStreamIndex=9&SubtitleMethod=Embed&AllowVideoStreamCopy=true");
     }
 
     #[test]
@@ -522,6 +540,29 @@ mod tests {
         assert_eq!(r.general_decision_code, Some(2000));
         assert!(r.general_decision_text.contains("channel"));
         assert_ne!(r.general_decision_text, hls_refusal().general_decision_text);
+    }
+
+    #[test]
+    fn a_remux_with_client_subtitles_embeds_an_embedded_pgs_track_and_keeps_video_copy() {
+        let mut s = spec(true, None);
+        s.subtitle_stream_id = stream_id(9);
+        s.client_subtitles = true;
+        let p = plan(item("hevc", &[("dca", 6)]), &s, &device()).unwrap();
+        assert!(p.copy_video && !p.copy_audio);
+        assert_eq!(p.embed_subtitle, Some(9));
+        assert_eq!(p.burn_subtitle, None);
+        let url = super::super::paths::transcode(&p.request("abc", "s1"), "tok");
+        assert!(url.contains("allowVideoStreamCopy=true"), "{url}");
+        assert!(url.contains("subtitleStreamIndex=9&subtitleMethod=Embed"), "{url}");
+        assert!(!url.contains("subtitleMethod=Encode"), "{url}");
+
+        // An external sidecar is drawn directly from its URL and must never be embedded by the remux.
+        let mut ext = item("hevc", &[("dca", 6)]);
+        ext.media[0].part[0].stream[2].key = "/Videos/abc/ms1/Subtitles/9/0/Stream.srt".into();
+        let p_ext = plan(ext, &s, &device()).unwrap();
+        assert!(p_ext.copy_video && !p_ext.copy_audio);
+        assert_eq!(p_ext.embed_subtitle, None);
+        assert_eq!(p_ext.burn_subtitle, None);
     }
 
     #[test]

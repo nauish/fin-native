@@ -492,6 +492,8 @@ pub struct Transcode<'a> {
     pub copy_audio: bool,
     /// The source stream indexes to carry (`None`: the server's default).
     pub audio_index: Option<i64>,
+    /// An embedded subtitle to mux into the MKV stream (`SubtitleMethod=Embed`, no video encode).
+    pub embed_subtitle: Option<i64>,
     /// A subtitle to burn into the picture.
     pub burn_subtitle: Option<i64>,
     /// Bits per second, and the frame the picture may not exceed.
@@ -519,7 +521,9 @@ pub fn transcode(t: &Transcode<'_>, token: &str) -> String {
     if let Some(i) = t.audio_index {
         p.push_str(&format!("&audioStreamIndex={i}"));
     }
-    if let Some(i) = t.burn_subtitle {
+    if let Some(i) = t.embed_subtitle {
+        p.push_str(&format!("&subtitleStreamIndex={i}&subtitleMethod=Embed"));
+    } else if let Some(i) = t.burn_subtitle {
         p.push_str(&format!("&subtitleStreamIndex={i}&subtitleMethod=Encode"));
     }
     if let Some(b) = t.max_bitrate {

@@ -450,7 +450,15 @@ pub(super) fn transcode_spec<'a>(
     // says so (`client_subtitles`) so the server does not fall back to burning the part's own
     // selection. Every burn is a `remux: false` contract and keeps its id. (A cold start that
     // CARRIES a burn into a remux-shaped plan asks for it explicitly: [`transcode_spec_carrying_burn`].)
-    let (sub, client_subtitles) = if contract.remux { (0, sub != 0) } else { (sub, false) };
+    let (sub, client_subtitles) = if contract.remux {
+        if sub != 0 && plx_plex::plex::remux_embeds_subtitles() {
+            (sub, true)
+        } else {
+            (0, sub != 0)
+        }
+    } else {
+        (sub, false)
+    };
     transcode_spec_carrying_burn(caps, rk, media_index, session, encoder_session, offset, aud, sub, client_subtitles, contract)
 }
 
@@ -2587,6 +2595,15 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                 source_transport_kbps,
                 side_link_kbps,
             );
+            // On backends whose progressive MKV remux can mux an embedded subtitle directly
+            // (Jellyfin `SubtitleMethod=Embed`), the server copies the selected embedded track into
+            // the remux container with no video re-encode and no side-reader duplicate read — even
+            // for Dolby Vision or high-bitrate files.
+            let remux_embeds = plx_plex::plex::remux_embeds_subtitles()
+                && sub_pick.is_some_and(|(_, ord)| ord >= 0)
+                && video_dp
+                && !copy_blocked
+                && matches!(playback_quality, Quality::Auto | Quality::Original);
             // **A sidecar the app will draw itself** over a remux (the landing's `restore_selection`): the
             // one the server has selected, or the one the profile's memory chose (`memory_sidecar`; the
             // ladder consults memory only when the server selected none, so they never both exist). PMS
@@ -2614,7 +2631,7 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
             // ordinal, remembered or server-selected), so it stays on the remux path.
             let mut stand_in_provisional = false;
             let mut commentary_only_stand_in = false;
-            if audio_sel.is_none() && stand_in_retry(copy_blocked, sub_pick.is_some(), side_draws, !tracks.is_empty(), !rk.is_empty()) {
+            if audio_sel.is_none() && stand_in_retry(copy_blocked, sub_pick.is_some(), side_draws || remux_embeds, !tracks.is_empty(), !rk.is_empty()) {
                 match pick_audio(StandIn::Any, &eligible) {
                     Some(s) if usize::try_from(s.0).is_ok_and(|i| !audio_is_commentary(tracks, i)) => {
                         audio_sel = Some(s);
@@ -3064,7 +3081,7 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
             // The subtitle the app draws over the remux: no burn rides the wire (`client_draws`), but the
             // selection is still the real id (persisted, reported, kept by every rebuild). `carried_draw`
             // was computed before the enhancement route so the wire and the landed presenter agree.
-            let client_draws = remux && (side_draws || carried_draw || sidecar_id.is_some());
+            let client_draws = remux && (side_draws || carried_draw || sidecar_id.is_some() || remux_embeds);
             // A server transcode that is not a copy (a capped or HLS re-encode) cannot leave the app to draw
             // the sidecar, and moving the selection to 0 would make PMS discard a downloaded one: it stays
             // selected and the encoder burns it (the same request a carried sidecar pick makes).
@@ -3288,7 +3305,7 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                 &session,
                 plx_plex::plex::TranscodeOffset::Fresh,
                 encode_audio,
-                if client_draws { 0 } else { burn_sub_sid },
+                if client_draws && !remux_embeds { 0 } else { burn_sub_sid },
                 client_draws,
                 plan.contract,
             );

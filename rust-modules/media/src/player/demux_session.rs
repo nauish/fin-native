@@ -36,6 +36,10 @@ pub struct PlayerDemuxSubtitle {
     subtitle_tracks: Option<super::subtitle_cue::SideTracks>,
     subtitle_indices: Vec<i32>,
     bitmap_generation: Option<u64>,
+    /// When a remux carries a single muxed subtitle stream (`tracks.len() == 1`) while the track
+    /// menu selected a non-zero embedded ordinal, remap stream position 0 to that ordinal so the
+    /// bitmap and ASS stores align with `desired_sub_idx()`.
+    single_track_ordinal: Option<i32>,
 }
 
 impl PlayerDemuxSubtitle {
@@ -44,6 +48,7 @@ impl PlayerDemuxSubtitle {
             observer,
             subtitle_tracks: None, subtitle_indices: Vec::new(),
             bitmap_generation: None,
+            single_track_ordinal: None,
         }
     }
 }
@@ -54,6 +59,9 @@ impl DemuxSubtitle for PlayerDemuxSubtitle {
         let plan = presentation.decode_plan();
         self.subtitle_indices = tracks.iter().map(|track| track.stream_index).collect();
         self.subtitle_tracks = Some(presentation);
+        self.single_track_ordinal = (tracks.len() == 1)
+            .then(super::desired_sub_idx)
+            .filter(|&sel| sel > 0);
         let mut generation = None;
         self.observer.with_active(&mut || generation = Some(SHARED.bitmap_generation.load(Ordering::Acquire)));
         self.bitmap_generation = generation;
@@ -64,7 +72,9 @@ impl DemuxSubtitle for PlayerDemuxSubtitle {
 
     fn begin_sources(&mut self, media_key: &str, manifest: Manifest) -> Option<u64> {
         let tracks = self.subtitle_tracks.as_ref()?;
-        let inventory = super::subtitle_cue::source_inventory(media_key, tracks.kinds(), manifest);
+        let inventory = super::subtitle_cue::source_inventory_mapped(
+            media_key, tracks.kinds(), manifest, self.single_track_ordinal,
+        );
         loop {
             let mut prepared = Some(super::ass_source::prepare_begin(&inventory));
             let mut committed = None;
@@ -110,7 +120,10 @@ impl DemuxSubtitle for PlayerDemuxSubtitle {
         let Some(retention) = self.observer.caption_retention() else { return; };
         let Some(tracks) = self.subtitle_tracks.as_ref() else { return; };
         let Some(bitmap_generation) = self.bitmap_generation else { return; };
-        let cue = tracks.decode(raw);
+        let mut cue = tracks.decode(raw);
+        if let Some(ord) = self.single_track_ordinal {
+            cue = cue.with_track(ord);
+        }
         cue.push_addressed(generation, bitmap_generation, retention);
     }
 
