@@ -11062,6 +11062,7 @@ impl ResolveEnv {
             uri_engine: uri_engine(),
             dv_capability: plx_os::devcaps::dv::capability(),
             audio_conversion: plx_os::devcaps::tv_audio_conversion(),
+            edid_dts: plx_os::devcaps::edid::capability(),
             caps: ps.attempt_caps(),
             backends: ps.backends,
             uri_preflight_port: ps.uri_preflight_port.clone(),
@@ -13338,7 +13339,33 @@ fn re_encode_contract(
 /// contract before it rebuilds, a fixed rung fails `enhancement_quality`, and a refused remux is
 /// rejected with the current stream retained rather than retried.
 fn plain_rebuild_is_remux(ps: &PlaybackSession) -> bool {
-    original_remux_shape(ps) && (ps.cur_sub_sid == 0 || side_subs_allowed(ps))
+    original_remux_shape(ps)
+        && (ps.cur_sub_sid == 0 || side_subs_allowed(ps) || remux_embeds_selected_subtitle(ps))
+}
+
+/// **Does the server mux this embedded subtitle directly into its progressive MKV remux**
+/// (Jellyfin `SubtitleMethod=Embed`), so the main demuxer decodes and draws it with no video
+/// re-encode and no side-reader duplicate read?
+fn remux_embeds_selected_subtitle_for(
+    ps: &PlaybackSession,
+    sid: i64,
+    drawable: bool,
+    sidecar: bool,
+) -> bool {
+    plx_plex::plex::remux_embeds_subtitles()
+        && sid != 0
+        && drawable
+        && !sidecar
+        && original_remux_shape(ps)
+}
+
+fn remux_embeds_selected_subtitle(ps: &PlaybackSession) -> bool {
+    remux_embeds_selected_subtitle_for(
+        ps,
+        ps.cur_sub_sid,
+        ps.cur_sub_client_drawable,
+        ps.cur_sub_sidecar,
+    )
 }
 
 /// **Is the live session the Original remux's SHAPE**, whatever subtitle is on screen: a standing
@@ -13420,6 +13447,7 @@ fn side_subs_allowed_for(ps: &PlaybackSession, sid: i64, drawable: bool, sidecar
         && drawable
         && !ps.side_subs_refused
         && original_remux_shape(ps)
+        && !remux_embeds_selected_subtitle_for(ps, sid, drawable, sidecar)
         && (sidecar || side_reader_admitted(ps))
 }
 
@@ -14070,7 +14098,7 @@ pub fn subtitle_presenter(ps: &PlaybackSession) -> SubtitlePresenter {
         SubtitlePresenter::Client
     } else if (ps.cur_contract.remux
         && ps.cur_contract.delivery == plx_plex::plex::TranscodeDelivery::ProgressiveMkv
-        && side_subs_allowed(ps))
+        && (side_subs_allowed(ps) || remux_embeds_selected_subtitle(ps)))
         || (ps.cur_sub_sidecar
             && ps.cur_sub_client_drawable
             && !ps.side_subs_refused
@@ -14178,6 +14206,7 @@ pub fn side_reader_target(ps: &PlaybackSession) -> Option<SideReaderTarget> {
         crate::player::route_fx::side_reader_dev_armed_ordinal(ps)?
     } else if !ps.cur_sub_sidecar
         && ps.cur_sub_ordinal >= 0
+        && !remux_embeds_selected_subtitle(ps)
         && subtitle_presenter(ps) == SubtitlePresenter::ClientOverRemux
     {
         ps.cur_sub_ordinal

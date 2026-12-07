@@ -450,7 +450,15 @@ pub(super) fn transcode_spec<'a>(
     // says so (`client_subtitles`) so the server does not fall back to burning the part's own
     // selection. Every burn is a `remux: false` contract and keeps its id. (A cold start that
     // CARRIES a burn into a remux-shaped plan asks for it explicitly: [`transcode_spec_carrying_burn`].)
-    let (sub, client_subtitles) = if contract.remux { (0, sub != 0) } else { (sub, false) };
+    let (sub, client_subtitles) = if contract.remux {
+        if sub != 0 && plx_plex::plex::remux_embeds_subtitles() {
+            (sub, true)
+        } else {
+            (0, sub != 0)
+        }
+    } else {
+        (sub, false)
+    };
     transcode_spec_carrying_burn(caps, rk, media_index, session, encoder_session, offset, aud, sub, client_subtitles, contract)
 }
 
@@ -1446,6 +1454,9 @@ pub struct ResolveEnv {
     pub dv_capability: plx_os::devcaps::dv::DvCapability,
     /// "Convert audio: on the TV" (`devcaps::tv_audio_conversion`), read once at the request.
     pub audio_conversion: bool,
+    /// The set's EDID DTS answer (`devcaps::edid::capability`), snapshotted beside `dv_capability`
+    /// so `plan.rs` reads zero globals.
+    pub edid_dts: plx_os::devcaps::edid::EdidDts,
     /// **The capability value this attempt plans from**, copied off the session
     /// ([`PlaybackSession::attempt_caps`]) beside the quality and the mode, so the worker never reads the
     /// process-wide capability answer: every direct-play gate, the audio pick and the transcode
@@ -2203,6 +2214,9 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                             env.direct_play_mode, codec, 0, 0),
                     }
                 });
+                let audio_codec = source_audio
+                    .as_ref()
+                    .map_or_else(|| acodec.to_owned(), |(_, codec, _)| codec.clone());
                 let request = super::uri_preflight::OriginalRequest {
                     selection: source_selection,
                     server_origin: client.origin().clone(),
@@ -2214,6 +2228,11 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                     dolby_vision_base_layer_only: dv_decision.presentation.declared().is_some()
                         && !super::uri_preflight::pipeline_carries_dolby_vision(dovi,
                             part_file_name(part).ends_with(".mkv"), env.caps.dv_matroska),
+                    pipeline_drops_dts: super::uri_preflight::pipeline_drops_dts(
+                        &audio_codec,
+                        env.edid_dts,
+                        env.caps.dts_restored,
+                    ),
                     uri_opt_in: env.uri_engine == plx_plex::plex::session::UriEngine::On,
                     standard: super::uri_preflight::StandardDirectPlay {
                         video: source_decodable,
@@ -2223,7 +2242,7 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                         // server remux is not an original the pipeline may take whole.
                         container: streamable,
                     },
-                    audio_codec: source_audio.as_ref().map_or_else(|| acodec.to_owned(), |(_, codec, _)| codec.clone()),
+                    audio_codec,
                     audio_ordinal: source_audio.as_ref().filter(|(position, _, sid)| *position >= 0 && *sid > 0)
                         .map(|(position, _, _)| i64::from(plx_data::metadata::audio_ordinal(tracks, *position as usize))),
                     has_multiple_audio_tracks: tracks.len() > 1,
@@ -2576,6 +2595,15 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                 source_transport_kbps,
                 side_link_kbps,
             );
+            // On backends whose progressive MKV remux can mux an embedded subtitle directly
+            // (Jellyfin `SubtitleMethod=Embed`), the server copies the selected embedded track into
+            // the remux container with no video re-encode and no side-reader duplicate read — even
+            // for Dolby Vision or high-bitrate files.
+            let remux_embeds = plx_plex::plex::remux_embeds_subtitles()
+                && sub_pick.is_some_and(|(_, ord)| ord >= 0)
+                && video_dp
+                && !copy_blocked
+                && matches!(playback_quality, Quality::Auto | Quality::Original);
             // **A sidecar the app will draw itself** over a remux (the landing's `restore_selection`): the
             // one the server has selected, or the one the profile's memory chose (`memory_sidecar`; the
             // ladder consults memory only when the server selected none, so they never both exist). PMS
@@ -2603,7 +2631,7 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
             // ordinal, remembered or server-selected), so it stays on the remux path.
             let mut stand_in_provisional = false;
             let mut commentary_only_stand_in = false;
-            if audio_sel.is_none() && stand_in_retry(copy_blocked, sub_pick.is_some(), side_draws, !tracks.is_empty(), !rk.is_empty()) {
+            if audio_sel.is_none() && stand_in_retry(copy_blocked, sub_pick.is_some(), side_draws || remux_embeds, !tracks.is_empty(), !rk.is_empty()) {
                 match pick_audio(StandIn::Any, &eligible) {
                     Some(s) if usize::try_from(s.0).is_ok_and(|i| !audio_is_commentary(tracks, i)) => {
                         audio_sel = Some(s);
@@ -3053,7 +3081,7 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
             // The subtitle the app draws over the remux: no burn rides the wire (`client_draws`), but the
             // selection is still the real id (persisted, reported, kept by every rebuild). `carried_draw`
             // was computed before the enhancement route so the wire and the landed presenter agree.
-            let client_draws = remux && (side_draws || carried_draw || sidecar_id.is_some());
+            let client_draws = remux && (side_draws || carried_draw || sidecar_id.is_some() || remux_embeds);
             // A server transcode that is not a copy (a capped or HLS re-encode) cannot leave the app to draw
             // the sidecar, and moving the selection to 0 would make PMS discard a downloaded one: it stays
             // selected and the encoder burns it (the same request a carried sidecar pick makes).
@@ -3277,7 +3305,7 @@ pub(super) fn build_stream(off: &plx_base::task::OffFrame, rk: &str, part: &str,
                 &session,
                 plx_plex::plex::TranscodeOffset::Fresh,
                 encode_audio,
-                if client_draws { 0 } else { burn_sub_sid },
+                if client_draws && !remux_embeds { 0 } else { burn_sub_sid },
                 client_draws,
                 plan.contract,
             );

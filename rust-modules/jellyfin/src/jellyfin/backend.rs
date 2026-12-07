@@ -258,7 +258,7 @@ impl JfBackend {
         let mut p = transcode::plan(m, spec, &dev)?;
         if let Some(v) = server {
             if p.copy_video == !v.video_encode && p.copy_audio == !v.audio_encode {
-                p.server_url = v.url.map(|u| transcode::server_stream(&u, p.audio_index, p.burn_subtitle, p.copy_video));
+                p.server_url = v.url.map(|u| transcode::server_stream(&u, p.audio_index, p.embed_subtitle, p.burn_subtitle, p.copy_video));
             }
         }
         Some((c, p))
@@ -1102,6 +1102,9 @@ impl Backend for Shared {
     }
     fn conversion_keeps_file_time(&self) -> bool {
         playback_info::COPY_TIMESTAMPS
+    }
+    fn remux_embeds_subtitles(&self) -> bool {
+        true
     }
     fn transcode_start_url(&self, spec: &TranscodeSpec<'_>) -> Option<StreamUrl> {
         let (c, p) = self.0.transcode_plan(spec)?;

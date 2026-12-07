@@ -62,6 +62,16 @@ pub fn conversion_keeps_file_time() -> bool {
     false
 }
 
+/// Whether the backend's progressive MKV remux can mux an embedded subtitle stream directly
+/// ([`backend::Backend::remux_embeds_subtitles`]); Plex's `start.mkv` cannot. Cheap: no request.
+pub fn remux_embeds_subtitles() -> bool {
+    #[cfg(feature = "alt-backend")]
+    if let Some(b) = backend::active() {
+        return b.remux_embeds_subtitles();
+    }
+    false
+}
+
 /// The signed-in user's name and avatar path from an alternative backend, for the account chip
 /// when no Plex Home profile is active; `None` on Plex. Cheap: no request.
 pub fn signed_in_user() -> Option<(String, String)> {
