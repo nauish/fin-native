@@ -1,3 +1,4 @@
 {
-  "settings.playback.dolby_vision.copy": "「自動」會在電視支援時使用 Dolby Vision。「關閉」則改為播放 HDR10 圖層。沒有 HDR10 圖層的檔案將由您的 Jellyfin 伺服器轉碼，且可能無法播放。"
+  "settings.playback.dolby_vision.copy": "「自動」會在電視支援時使用 Dolby Vision。「關閉」則改為播放 HDR10 圖層。沒有 HDR10 圖層的檔案將由您的 Jellyfin 伺服器轉碼，且可能無法播放。",
+  "settings.playback.remote_control.copy": "允許您伺服器上的 Jellyfin 應用程式探索此電視並控制播放。關閉則停用探索與遠端控制指令。"
 }

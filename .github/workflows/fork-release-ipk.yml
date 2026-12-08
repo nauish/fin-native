@@ -1,0 +1,63 @@
+name: Build stable IPK (fork)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: fork-release-ipk-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    if: github.repository == 'nauish/fin-native'
+    uses: ./.github/workflows/build-package.yml
+    with:
+      ref: ${{ github.sha }}
+      flavor: stable
+      telemetry: none
+      artifact: finnative-stable-ipk
+      homebrew-manifest: false
+      source-asset: false
+      caches: true
+      fwcompat: false
+      upload-debug-files: false
+      sentry-release: false
+    secrets:
+      TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
+
+  publish:
+    if: github.repository == 'nauish/fin-native'
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Download built IPK
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b533f61dc4 # v8
+        with:
+          name: finnative-stable-ipk
+          path: dist
+
+      - name: Publish rolling pre-release (main-latest)
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          ipk=$(ls dist/*.ipk | head -n 1)
+          sha_file=$(ls dist/ipk.sha256 2>/dev/null || true)
+          notes="Rolling stable build from \`main\` commit \`${SHA}\`."
+          if gh release view main-latest >/dev/null 2>&1; then
+            gh release edit main-latest --target "$SHA" --notes "$notes" --prerelease
+            gh release upload main-latest "$ipk" ${sha_file:+"$sha_file"} --clobber
+          else
+            gh release create main-latest "$ipk" ${sha_file:+"$sha_file"} \
+              --target "$SHA" \
+              --title "main-latest" \
+              --notes "$notes" \
+              --prerelease
+          fi

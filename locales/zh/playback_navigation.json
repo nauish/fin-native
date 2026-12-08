@@ -9,5 +9,9 @@
   "settings.playback.uri_engine": "播放引擎",
   "settings.playback.uri_engine.copy": "實驗性：由電視自行串流檔案。控制方式保持不變。若失敗，影片將以標準模式重新開始。部分影片始終使用標準模式。",
   "settings.playback.uri_engine.off": "標準",
-  "settings.playback.uri_engine.on": "實驗性"
+  "settings.playback.uri_engine.on": "實驗性",
+  "settings.playback.remote_control": "遙控播放",
+  "settings.playback.remote_control.copy": "允許網路或帳戶中的 Plex 應用程式探索此電視並控制播放。關閉則停用探索與遠端控制指令。",
+  "settings.playback.remote_control.on": "開",
+  "settings.playback.remote_control.off": "關"
 }
