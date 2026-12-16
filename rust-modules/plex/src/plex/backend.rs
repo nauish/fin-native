@@ -204,10 +204,14 @@ pub trait Backend: Send + Sync {
     fn conversion_keeps_file_time(&self) -> bool {
         false
     }
-    /// Whether the backend's progressive MKV remux can mux an embedded subtitle stream directly
-    /// (`SubtitleMethod=Embed` on Jellyfin) so the main demuxer decodes and draws it with no video
-    /// re-encode and no side-reader duplicate read. Plex's `start.mkv` cannot.
-    fn remux_embeds_subtitles(&self) -> bool {
+    /// Whether the server keeps a watch party's members in step itself, so the app offers Watch
+    /// Party through it.
+    fn runs_watch_party(&self) -> bool {
+        false
+    }
+    /// Whether a conversion can carry the subtitle the app draws as a stream of its own
+    /// (`TranscodeSpec::embedded_subtitle_stream_id`), which PMS cannot.
+    fn conversion_carries_subtitles(&self) -> bool {
         false
     }
     /// Stop the encoder for `session` (`Client::transcode_stop` and `transcode_stop_physical`).
@@ -257,9 +261,16 @@ pub trait Backend: Send + Sync {
     /// Make `rating_key` a favourite, or not: the mark flips at once, the server is told off the
     /// frame thread, and a refusal flips it back.
     fn set_favorite_mark(&self, rating_key: &str, favourite: bool) {}
-    /// Has a favourite write landed since the last call? FRAME THREAD.
+    /// Has a favourite or playlist write (or anything else that leaves Home out of date) landed since
+    /// the last call? FRAME THREAD.
     fn take_favorite_landed(&self) -> bool {
         false
+    }
+
+    // ---- playlists ([`crate::plex::playlists`]) ----
+    /// The signed-in user's playlists; `None` for a server whose playlists the app does not edit.
+    fn playlists(&self) -> Option<&'static dyn crate::plex::Playlists> {
+        None
     }
 
     // ---- media deletion ([`crate::plex::DeleteResult`]) ----

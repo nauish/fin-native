@@ -168,7 +168,7 @@ mod tests {
         ("palette", PALETTE),
     ];
 
-    /// Every case of [`INVALID`] yields exactly its code at its pointer, in all eleven languages.
+    /// Every case of [`INVALID`] yields exactly its code at its pointer, in all fifteen languages.
     #[test]
     fn invalid_cases_yield_exactly_their_code() {
         assert!(!INVALID.is_empty());
@@ -179,7 +179,7 @@ mod tests {
 
     /// The goldens: classic and the reference have no caption-band finding in any shipped language.
     #[test]
-    fn classic_and_the_reference_respect_the_band_in_all_eleven_languages() {
+    fn classic_and_the_reference_respect_the_band_in_all_fifteen_languages() {
         let langs = LintLang::shipped();
         assert_eq!(langs.len(), 15);
         for (name, text) in [("classic", CLASSIC_HUD), ("reference", REFERENCE)] {

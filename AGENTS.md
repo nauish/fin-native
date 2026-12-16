@@ -18,9 +18,13 @@ guidance and still applies, with the differences below; where they disagree, thi
 - **Read "Plex" below as "the server" when the work is FinNative's.** The Plex-only machinery is
   still Plex-only: `tests/mock_pms.py`, `tools/mock-guest.py`, `./tests/run.py --server`, and
   `tools/tv-session.sh`'s `--guest`, `--mock` and `--mock-plextv` drive a Plex server and plex.tv.
-  There is no Jellyfin mock and no Jellyfin harness suite: the Jellyfin layer is proven by its own
-  unit tests (`cargo test --lib -p plx_jellyfin`, which `make check` does NOT run; CI runs it in a
-  workflow of its own, `jellyfin.yml`) and on the television against the development server.
+  The Jellyfin layer is proven by its own unit tests (`cargo test --lib -p plx_jellyfin`, which
+  `make check` does NOT run; CI runs it in a workflow of its own, `jellyfin.yml`), by
+  `tests/mock_jellyfin.py`, a synthetic Jellyfin server those tests read over HTTP
+  (`client::mock_server_tests`) and the simulator can sign in to (`python3 -I
+  tests/mock_jellyfin.py --discovery`: the sign-in lists it and its Quick Connect code approves
+  itself; the password is `mock` / `mock`), and on the television against the development server.
+  There is no Jellyfin harness suite.
 - **Jellyfin sign-in.** A FinNative build signs in with Quick Connect (a code approved from another
   Jellyfin client) or with a server address, a username and a password; servers on the network are
   found by Jellyfin's discovery. The sign-in is saved on the set under the install's own records,
@@ -36,13 +40,19 @@ guidance and still applies, with the differences below; where they disagree, thi
   person's Plex account" below says of Plex. A FinNative build writes to the server when it plays
   (`/Sessions/Playing`, `/Progress`, `/Stopped`: the resume point, and played at the end), marks
   played or unplayed (`/UserPlayedItems`), removes from Continue Watching (which resets the play
-  state), toggles a favourite (`/UserFavoriteItems`) and downloads a subtitle through the server's
-  providers (a file the server stores with the item). A session does any of these only on items the
-  maintainer named in that session, never by walking Home and pressing OK on whatever is
-  focused, and it reports what it changed so the maintainer can put it back.
+  state), toggles a favourite (`/UserFavoriteItems`), downloads a subtitle through the server's
+  providers (a file the server stores with the item) and edits playlists: creates one, adds to it,
+  renames it, reorders or removes its entries (`/Playlists…`) and deletes one (`DELETE /Items/{id}`).
+  A session does any of these only on items the maintainer named in that session, never by walking
+  Home and pressing OK on whatever is focused, and it reports what it changed so the maintainer can
+  put it back. A deleted playlist cannot be put back, so a session never deletes one the maintainer
+  did not name. Watch Party runs on the server's SyncPlay (`/SyncPlay/…`), and it writes to other
+  people too: a title started in a room plays on every member's television and moves their resume
+  points. A session never creates or joins a room on the development server unless the maintainer
+  named that room in the session; `tests/mock_jellyfin.py --syncplay-room` stands in for it.
 - **Fork tests live in fork files.** Where an upstream test or list names PlxNative's controls,
-  FinNative's additions sit beside it, not in it: the favourite toggle's subject-bearing ids are
-  `SUBJECT_BEARING_FINNATIVE` in `tools/a11y.py` (and the second case line of
+  FinNative's additions sit beside it, not in it: the favourite toggle's and the playlist screens'
+  subject-bearing ids are `SUBJECT_BEARING_FINNATIVE` in `tools/a11y.py` (and the second case line of
   `a11y_subject_bearing` in `tools/tv-session.sh`), so read "`SUBJECT_BEARING`, the one list" in
   the guides below as both lists. Its hero tests are `detail/finnative_hero_tests.rs`, its
   preference rows `session/prefs_tests/finnative_tests.rs`, its a11y checks
@@ -95,13 +105,13 @@ the macOS simulator are valuable, but they cannot prove every device behavior.
 - `docs/agent-reference.md` is the detailed architecture, build, portability, and verification
   reference. Read the relevant section before changing a subsystem; do not load the whole file
   when a narrower section is enough.
-- Before playback work, read `rust-modules/media/src/player/CLAUDE.md`.
-- Before Plex data-layer work, read `rust-modules/plex/src/plex/CLAUDE.md` and `docs/pms-api.md`.
+- Before playback work, read `rust-modules/media/src/player/AGENTS.md`.
+- Before Plex data-layer work, read `rust-modules/plex/src/plex/AGENTS.md` and `docs/pms-api.md`.
 - Before adding or changing a `data/` store, read `rust-modules/data/src/AGENTS.md` (the store, runner and
   Bridge split, and the Sans-IO recipe for it).
-- Before UI work, read `rust-modules/ui/src/CLAUDE.md` and use the shared theme, layout, and widget
+- Before UI work, read `rust-modules/ui/src/AGENTS.md` and use the shared theme, layout, and widget
   systems instead of adding screen-local visual primitives. Before touching a screen, also read
-  `rust-modules/screens/src/CLAUDE.md`; the restructure's design record is
+  `rust-modules/screens/src/AGENTS.md`; the restructure's design record is
   `docs/ui-restructure-spec-v4.md`, which `rust-modules/ui/src/lib.rs` cites by section number.
 - Repository skills live in `.agents/skills/`. Use the matching skill whenever its description
   fits the task; the TV, simulator, FFI, release, and verification workflows have non-obvious
@@ -117,7 +127,8 @@ the macOS simulator are valuable, but they cannot prove every device behavior.
   never in a screen. PR #843's library redesign routed the Up key by hand, so Up from the
   Recommended page's breadcrumb could not reach the top navigation, and its new header pills had
   no transitions, while the shared `FocusEngine` and the nav pill's animated `TabStrip` already
-  existed. `rust-modules/ui/src/CLAUDE.md` (rule 4) names the ready-made ones for UI work.
+  existed. `rust-modules/ui/src/AGENTS.md` (rule 4) names the ready-made ones for UI work.
+  Fix reported bugs in the shared mechanism and migrate every consumer, not only one call site.
 - **Trunk-based development, and `main` takes SQUASH merges only.** Work happens on short-lived
   branches or worktrees cut from `main`. Commit as often as is useful on a branch — there is no
   limit on how many commits a branch carries and no need to tidy them. When the work is verified it
@@ -156,6 +167,8 @@ the macOS simulator are valuable, but they cannot prove every device behavior.
   Before writing or changing a machine's code (a store, a screen, the session owner, the player
   lifecycle or a route planner), read `docs/sans-io-guide.md`: it says what counts as IO and how each
   move is done. A ledger line is never the fix; if a step seems to need IO, stop and say why.
+  Route cross-cutting state changes as typed events on the owning machine, and model multi-flag/`Option`
+  flows as `ci/machines.ini` machines with data in state variants.
 - **Landing a PR, and re-basing a stacked one after the PR below it squashes, go through
   `tools/pr-land.py`** (gate, wait, merge, restack; the `land-pr` skill has the commands, exit codes,
   the four-merge restack and the head-oid race). It grants no merge authority: an owner's
@@ -163,6 +176,7 @@ the macOS simulator are valuable, but they cannot prove every device behavior.
   write to `.../pulls/N/merge` and a GraphQL `mergePullRequest` written on the command line or in a
   heredoc (not one read from a query file); the owner's own manual merge takes the
   `PLX_MERGE_BYPASS=1` prefix.
+- Link existing issues in PR bodies with `Closes #N`/`Fixes #N` (never bare `Refs #N` or dummy issues).
 - Preserve unrelated user changes and generated artifacts. Never clean or reset a dirty tree to
   make a task easier.
 - This repository is public. Never publish values from gitignored private files such as `.tv-host`,
@@ -201,7 +215,16 @@ the macOS simulator are valuable, but they cannot prove every device behavior.
   long time before it starts building.
 - Two `make check` traps: `ci/check-deps.sh`'s libm lint reads any `.log(` call as `f64::ln`, so
   don't name a method `log`; every new `MAX_*` / `*_MAX_*` constant needs a classification in
-  `ci/list-caps.ini`.
+  `ci/list-caps.ini`. Never cap user-reachable content (episodes, shelves, tabs, history); bound
+  memory/per-frame work via windowing or paging.
+- **Certificate-pinned files (`ci/proofs/*.json`):** make no byte change (even comments) to
+  `*/Cargo.toml`, `Cargo.lock`, `.cargo/*`, or pinned sources (e.g. `*/src/lib.rs`,
+  `storage/src/main.rs`, `os/src/i18n/mod.rs`, `os/build.rs`, `machine/src/machine.rs`; JSON keys
+  are relative to `rust-modules/`) without re-sealing; run
+  `python3 ci/test_readonly_generated.py && python3 ci/test_readonly_dependencies.py`.
+- **V13 replay anchors:** when an intended UI change or `SCREEN_SHAPES_PIN` move causes the two live
+  anchors (`v13-owned-input-content`, `13-by-id-filmography`) to diverge/refuse, re-record them
+  in the same PR with attribution and run `make check-replay` (pre-V13 fixtures stay untouched).
 - While iterating on one crate, `make test-crate C=plx_ui [T=filter] [DEPS=1]` builds and runs only
   that crate's lib tests in `make test-fast`'s incremental tree. It is a loop, not a gate.
 - `make test-crate` does NOT enable `sim`: tests under `#[cfg(all(test, feature = "sim"))]`
@@ -276,6 +299,12 @@ the macOS simulator are valuable, but they cannot prove every device behavior.
 - Use the `which-tier` skill to choose between host checks, `ui-sim`, and real-device verification.
   Pixel output, LG text rasterization, video-plane composition, performance, and native playback
   generally need the TV before being called verified.
+- **Drive simulator and TV UI sessions by accessibility ID, not arrow-key walks.** Debug
+  (`devtriggers`) builds accept `focus:<id>`, `press:<id>` (and `press:<id>@<subject>` for
+  title-bearing controls) plus `state:<nonce>` (`plxnative-a11y.json`) through `tools/a11y.py`
+  (`.agents/skills/ui-sim/SKILL.md`). Prefer `tools/a11y.py` over brittle `up`/`down`/`left`/`right`/`ok`
+  sequences unless the test is specifically verifying focus travel or held-key behavior, and wire
+  `a11y` / `a11y_elems` on every new screen (including `ExtensionScreen` implementations).
 - **A frame drop is diagnosed with the tools that point at it, not guessed at.** Any late frame, fps
   dip or "I see it stutter" on the TV goes straight to the `profile-tv` skill: Mali HWCNT, the
   every-frame legs and `tools/tv-sched-trace.sh`, attributing the late frames' time before any cause
@@ -314,7 +343,7 @@ the macOS simulator are valuable, but they cannot prove every device behavior.
   Play/Resume row, so hold-then-OK plays too. That press is how two separate sessions started
   real playback on the owner's account. Seeding, scrobbling, unscrobbling, marking watched and
   "Remove from Deck" are all writes to a household's actual viewing record — the managed and Guest profiles
-  are real users too. When screenshot or demo work needs particular content, mock the server.
+  are real users too. For tests, fps scenes, screenshots, or demos, prefer `tests/mock_pms.py` over a real server.
   So is the plex.tv Watchlist: a debug build refuses every add/remove unless the mock's discover
   stand-in is armed or `plxnative-watchlist-live` exists in the install's runtime root. **Never
   create that file unless the owner asks for it in that same session** — with it, a debug build

@@ -55,5 +55,7 @@
   "settings.hud.app_range_detail": "作者標示此 HUD 無法在此版本的 FinNative 上執行。請尋找相容版本，或選擇其他 HUD。",
   "settings.libraries.more": "未勾選的媒體庫仍會保留在您的 Jellyfin 伺服器與其他裝置上。",
   "settings.audio.page_copy": "音訊與字幕語言偏好會與您的 Jellyfin 使用者同步；播放設定屬於個別設定檔。",
-  "settings.hud.newer_format": "適用於較新版本的 FinNative"
+  "settings.hud.newer_format": "適用於較新版本的 FinNative",
+  "settings.legal.privacy.watch_party_body": "Watch Party 讓不同地點的人一起觀看同一部影片，各自播放自己的副本。它基於開放協定 Open Watch Party 及其公共中繼運作，這些中繼依 Open Watch Party 隱私權聲明（openwatch.party/privacy）營運。只有在此電視顯示其聲明並由您選擇「繼續」後，FinNative 才會連線至中繼。建立房間時，FinNative 會同時連線至所有公共中繼，因此每個中繼都會短暫看到此電視的 IP 位址；加入房間時僅連線至持有該房間的中繼。該中繼會接收其他人看到的您的名稱（截斷至 32 個字元的 Plex 個人檔案名稱）、應用程式名稱與版本，以及您在房間中的狀態：您是否為主持人、是否已連線、播放器狀態、您的副本是否與房間一致及片長相差多少，以及播放進度偏移。當您主持時，它還會接收您正在播放內容的描述：類型、片名與年份、目錄識別碼；影集則包含劇名、季數與集數；以及片長、您副本的大小與檔案名稱。房間內的每個人都會收到相同資訊，但不會收到您的 IP 位址，中繼僅於記憶體中保留該位址。在主持人鎖定房間前，任何持有房間代碼的人都能加入。FinNative 的開發者不會收到其中任何資訊，房間代碼、名稱與片名也絕不會寫入事件記錄檔。",
+  "settings.legal.privacy.fin.watch_party_body": "SyncPlay 讓登入同一台 Jellyfin 伺服器的人一起觀看同一部影片。它只透過該伺服器的 SyncPlay 運作：FinNative 不會為此連線至任何中繼或其他服務。當您在群組中時，伺服器會收到您建立群組時的群組名稱、您為群組開始播放的影片，以及您的播放器狀態：播放、暫停、跳轉、緩衝與就緒，每項皆附帶播放進度與發生時間。群組中的每個人都會看到您的 Jellyfin 使用者名稱、群組名稱及正在播放的內容。這些請求由該伺服器及其營運者依其自身條款處理。FinNative 的開發者不會收到其中任何資訊。"
 }

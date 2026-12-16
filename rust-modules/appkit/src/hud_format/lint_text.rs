@@ -1131,7 +1131,7 @@ mod tests {
         )
     }
 
-    /// Every text finding of `lint_with` on `text` in all eleven languages.
+    /// Every text finding of `lint_with` on `text` in all fifteen languages.
     fn text_findings(text: &str, skew: f32) -> Vec<Finding> {
         lint_with(
             text,
@@ -1412,7 +1412,7 @@ mod tests {
         );
     }
 
-    /// The label is the language's: each of the eleven languages names its own, and a language whose button fits
+    /// The label is the language's: each of the fifteen languages names its own, and a language whose button fits
     /// is silent (a pill or button is judged by its own rect, not by a fixed list of languages).
     #[test]
     fn a_button_past_its_vstack_is_found_in_the_languages_it_is_wider_in() {

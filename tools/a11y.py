@@ -180,14 +180,34 @@ SUBJECT_BEARING = ("*.card.*", "detail.episodes.*", "detail.season.*", "filmogra
                    "player.control.from_beginning", "player.control.skip", "player.control.[0-9]*",
                    "player.section.*", "player.failure.try_again", "player.failure.play_automatically",
                    "more.fold.previous", "more.fold.next", "more.fold.from_beginning", "more.rung.*",
-                   "menu.audio.*", "menu.sub.*", "menu.off", "menu.forced", "menu.hit.*")
+                   "menu.audio.*", "menu.sub.*", "menu.off", "menu.forced", "menu.hit.*",
+                   "watch-party.watch", "player.room.play_anyway")
 
 
-# FinNative's own ids that follow the same rule: the favourite toggle's two faces write to the server. Kept apart
+# FinNative's own ids that follow the same rule, each a write to the server:
+#   detail.hero.favorite    screens/src/detail/mod.rs `hero_control_subject`: the favourite toggle's two faces,
+#   detail.hero.unfavorite  the page's item (`FinCtl::writes_account`). `detail.hero.add_to_playlist` only opens
+#                           the picker, whose target the page fixes, and stays pressable bare
+#   playlist_add.row.*      screens/src/playlists/picker.rs: a playlist row of the picker adds the item (its rk)
+#   playlist_name.submit    screens/src/playlists/name.rs: Create (the item the playlist is made with) or Save
+#                           (the playlist renamed)
+#   playlist_edit.row.*     screens/src/playlists/edit.rs: an entry (OK on the held one drops it, a move) and
+#   playlist_edit.remove    Remove name the entry's item; Delete Playlist names the playlist. `rename`, `move`
+#   playlist_edit.delete    and `new` open a page or pick an entry up and stay bare
+# Every playlist subject is set by the one helper `playlists::naming` (screens/src/playlists/mod.rs). Kept apart
 # so `SUBJECT_BEARING` stays PlxNative's list (tests/test_finnative_a11y.py pins these, and the shell copy's
 # second case line in tools/tv-session.sh). Where a comment here or in tv-session.sh, or its refusal message,
 # calls SUBJECT_BEARING the one list, read both: `subject_bearing` matches either.
-SUBJECT_BEARING_FINNATIVE = ("detail.hero.favorite", "detail.hero.unfavorite")
+SUBJECT_BEARING_FINNATIVE = ("detail.hero.favorite", "detail.hero.unfavorite", "playlist_add.row.*",
+                             "playlist_name.submit", "playlist_edit.row.*", "playlist_edit.remove",
+                             "playlist_edit.delete", "watch-party-join.row.*")
+# FinNative's production `A11y::with_subject` call sites, beside upstream's table in tests/test_a11y_tool.py (which
+# adds these to its count): file -> (calls in it, what it presses). tests/test_finnative_a11y.py holds them.
+WITH_SUBJECT_SITES_FINNATIVE = {
+    "screens/src/playlists/mod.rs": (1, "playlists::naming: playlist_add.row.<i>, playlist_name.submit, "
+                                        "playlist_edit.row.<i>|remove|delete (one helper)"),
+    "screens/src/watch_party/finnative.rs": (1, "the Join room page's rows: watch-party-join.row.<i>, the room"),
+}
 
 
 def subject_bearing(id_):

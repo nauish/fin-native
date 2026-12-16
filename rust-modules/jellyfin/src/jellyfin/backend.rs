@@ -10,6 +10,7 @@
 
 use super::auth::ClientIdentity;
 use super::favorites;
+use super::playlists;
 use super::client::{window, CurlTransport, JfClient, LibraryPage, PlayState, PlaybackReport, Session as SignedIn, HOME_SHELF_SIZE};
 use super::live;
 use super::livetv;
@@ -117,6 +118,28 @@ fn refresh_user_off_thread(saved: Arc<plx_plex::plex::session::Session>) {
 
 /// What `plx_plex` holds: the shared backend behind an `Arc`, so sign-in can still reach it.
 struct Shared(Arc<JfBackend>);
+
+/// The server the playlists store reads and edits through. An edit it takes owes Home a re-read
+/// (its Playlists shelf is the server's listing), as a favourite does.
+impl playlists::Server for Shared {
+    fn user<R>(&self, f: impl FnOnce(&str) -> R) -> R {
+        let client = self.0.installed();
+        f(client.as_deref().map_or("", JfClient::user_id))
+    }
+    fn list(&self) -> Option<Vec<plx_plex::plex::Playlist>> {
+        self.0.client()?.playlists()
+    }
+    fn entries(&self, playlist: &str) -> Option<Vec<plx_plex::plex::PlaylistEntry>> {
+        self.0.client()?.playlist_entries(playlist)
+    }
+    fn apply(&self, edit: &plx_plex::plex::PlaylistEdit) -> bool {
+        let took = self.0.client().is_some_and(|c| c.edit_playlist(edit));
+        if took {
+            favorites::owe_home();
+        }
+        took
+    }
+}
 
 impl JfBackend {
     /// Use `client` (signed in) for every call from now on, or `None` after sign-out.
@@ -237,30 +260,30 @@ impl JfBackend {
 
     /// The signed-in client and the plan for a transcode of `spec`'s item on this device. When the server already gave its verdict for this item and the
     /// viewer chose no quality ceiling, its encode choices are the plan's, and its own stream is
-    /// used whenever the plan describes exactly what that stream carries.
+    /// used only when the plan describes exactly what that stream carries ([`transcode::server_url`]).
+    /// The verdict was read for one audio track: its sound half and its stream serve only that track,
+    /// so after an audio switch the plan decides the sound itself and builds its own request.
     fn transcode_plan(&self, spec: &TranscodeSpec<'_>) -> Option<(Arc<JfClient>, transcode::Plan)> {
         let c = self.client()?;
         let item = transcode::library_item(spec)?;
         let m = c.metadata_recent(item)?;
         let held = self.verdict_for(item);
         let encoders = held.as_ref().map_or(playback_info::Encoders::ALL, |v| v.encoders);
+        let audio = transcode::carried_audio(&m, spec);
         let server = held.filter(|v| !v.direct_play && spec.contract.ceiling.is_none());
+        let (video_encode, audio_encode) = server.as_ref().map_or((false, false), |v| v.encodes_for_audio(audio));
         let video_copy = plx_plex::plex::direct_play_video_codecs(spec.caps);
         // A server session's copy may reach the TV's own player whole: judged as a session, never
         // by the direct-play ask, which admits a DTS-HD wider than the row for its core (#1537).
         let audio_ok = |codec: &str, channels: i64, rate: i64| plx_plex::plex::is_session_audio_track_with(spec.caps, codec, channels, rate);
         let dev = transcode::Device {
-            force_video_encode: server.as_ref().is_some_and(|v| v.video_encode),
-            force_audio_encode: server.as_ref().is_some_and(|v| v.audio_encode),
+            force_video_encode: video_encode,
+            force_audio_encode: audio_encode,
             encoders,
             ..copy_device(spec.caps, &video_copy, &audio_ok)
         };
         let mut p = transcode::plan(m, spec, &dev)?;
-        if let Some(v) = server {
-            if p.copy_video == !v.video_encode && p.copy_audio == !v.audio_encode {
-                p.server_url = v.url.map(|u| transcode::server_stream(&u, p.audio_index, p.embed_subtitle, p.burn_subtitle, p.copy_video));
-            }
-        }
+        p.server_url = server.filter(|v| v.is_for_audio(audio)).and_then(|v| transcode::server_url(&p, &v));
         Some((c, p))
     }
 
@@ -466,8 +489,13 @@ fn this_device(caps: &plx_os::devcaps::Caps) -> playback_info::Device<'_> {
         rows: vec![("vp9", caps.vp9_row.0, caps.vp9_row.1), ("av1", caps.av1_row.0, caps.av1_row.1)],
         vp9_bit_depth: caps.vp9_bit_depth,
         audio: &caps.audio,
-        audio_channels: caps.audio_channels.iter().map(|(k, &v)| (k.as_str(), i64::from(v))).collect(),
-        converted_audio: if plx_os::devcaps::tv_audio_conversion() { playback_info::CONVERTED_AUDIO } else { "" },
+        audio_channels: caps.audio_channels.iter()
+            // Jellyfin names PCM by sample layout (`pcm_s16le`), never the table's `pcm`: a bound on
+            // that name matches no track.
+            .filter(|(codec, _)| caps.audio_has(codec) && *codec != "pcm")
+            .map(|(codec, &limit)| (codec.as_str(), plx_os::devcaps::profile_audio_channels(codec, limit)))
+            .collect(),
+        converted_audio: if plx_os::devcaps::tv_audio_conversion() { playback_info::converted_audio() } else { "" },
         audio_target: audio_encode_target(caps),
     }
 }
@@ -592,7 +620,7 @@ pub fn display_address(base: &str) -> String {
     }
 }
 
-/// Shelf keys: [`translate::SHELF_KEY_PREFIX`] then `deck`, `resume`, `nextup`, `favorites`, or the
+/// Shelf keys: [`translate::SHELF_KEY_PREFIX`] then `deck`, `resume`, `nextup`, `favorites`, `playlists`, or the
 /// per-library `latest/{section}`, `resume/{section}`, `nextup/{section}` and `favorites/{section}`;
 /// or an item's own children key (`/jf/items/{id}/children`).
 #[derive(Debug, PartialEq, Eq)]
@@ -602,6 +630,7 @@ pub enum HubKey<'a> {
     Resume,
     NextUp,
     Favorites,
+    Playlists,
     ResumeIn(i64),
     NextUpIn(i64),
     FavoritesIn(i64),
@@ -620,6 +649,7 @@ pub fn hub_key(key: &str) -> Option<HubKey<'_>> {
         ["resume"] => Some(HubKey::Resume),
         ["nextup"] => Some(HubKey::NextUp),
         ["favorites"] => Some(HubKey::Favorites),
+        ["playlists"] => Some(HubKey::Playlists),
         ["resume", k] => k.parse().ok().map(HubKey::ResumeIn),
         ["nextup", k] => k.parse().ok().map(HubKey::NextUpIn),
         ["favorites", k] => k.parse().ok().map(HubKey::FavoritesIn),
@@ -789,6 +819,7 @@ impl Backend for Shared {
             HubKey::Deck => self.continue_watching_page(start, size),
             HubKey::NextUp => c.next_up(start, size),
             HubKey::Favorites => c.favorites(start, size),
+            HubKey::Playlists => c.playlist_shelf(start, size),
             HubKey::ResumeIn(k) => c.continue_watching_in(k, start, size),
             HubKey::NextUpIn(k) => c.next_up_in(k, start, size),
             HubKey::FavoritesIn(k) => c.favorites_in(k, start, size),
@@ -962,6 +993,10 @@ impl Backend for Shared {
     fn take_favorite_landed(&self) -> bool {
         favorites::take_landed()
     }
+    fn playlists(&self) -> Option<&'static dyn plx_plex::plex::Playlists> {
+        static STORE: OnceLock<playlists::Store<Shared>> = OnceLock::new();
+        Some(STORE.get_or_init(|| playlists::Store::new(Shared(self.0.clone()))))
+    }
     fn take_remote_keys(&self) -> Vec<String> {
         super::remote::take_keys()
     }
@@ -1032,7 +1067,7 @@ impl Backend for Shared {
         let verdict = if forced {
             None
         } else {
-            c.playback_info(rating_key, source.as_deref(), translate::stream_index(audio), translate::stream_index(subtitle), &profile)
+            c.playback_info(rating_key, source.as_deref(), translate::stream_index(audio), Some(translate::subtitle_index(subtitle)), &profile)
         };
         if let Some(v) = &verdict {
             plx_base::eventlog::log(&format!(
@@ -1106,7 +1141,11 @@ impl Backend for Shared {
     fn conversion_keeps_file_time(&self) -> bool {
         playback_info::COPY_TIMESTAMPS
     }
-    fn remux_embeds_subtitles(&self) -> bool {
+    fn conversion_carries_subtitles(&self) -> bool {
+        true
+    }
+    /// SyncPlay keeps a group's members in step on the server.
+    fn runs_watch_party(&self) -> bool {
         true
     }
     fn transcode_start_url(&self, spec: &TranscodeSpec<'_>) -> Option<StreamUrl> {
@@ -1160,7 +1199,7 @@ impl Backend for Shared {
             },
             position_ms: r.time_ms,
             audio_index: translate::stream_index(r.audio_stream_id),
-            subtitle_index: translate::stream_index(r.subtitle_stream_id),
+            subtitle_index: Some(translate::subtitle_index(r.subtitle_stream_id)),
         })
     }
 
@@ -1187,6 +1226,18 @@ impl Backend for Shared {
 mod tests {
     use super::*;
     use crate::jellyfin::client::deck_of;
+
+    /// The profile states the table's own ceilings for the codecs the set decodes, except a DTS row that holds the core: the app is
+    /// fed the core of any DTS-HD, so the server may send every DTS width (#1537).
+    #[test]
+    fn the_profile_bounds_follow_the_table_and_widen_dts_to_its_core() {
+        let caps = plx_os::devcaps::Caps {
+            audio: "ac3,dts,opus,pcm".into(),
+            audio_channels: [("dts".into(), 6), ("flac".into(), 2), ("opus".into(), 2), ("pcm".into(), 2)].into(),
+            ..plx_os::devcaps::Caps::assumed()
+        };
+        assert_eq!(this_device(&caps).audio_channels, [("dts", 8), ("opus", 2)], "flac is not decoded, and Jellyfin has no `pcm`: no bound");
+    }
 
     /// Skip markers are not behind a subscription here: Plex asks plex.tv, Jellyfin grants both.
     #[test]
@@ -1464,6 +1515,39 @@ mod resume_tests {
         let log = server.log.lock().unwrap();
         let reports: Vec<_> = log.iter().map(|(path, ..)| path.as_str()).filter(|p| p.starts_with("/Sessions/")).collect();
         assert_eq!(reports, ["/Sessions/Playing", "/Sessions/Playing/Progress"]);
+    }
+
+    /// A playback that shows no subtitle tells the server so: left out, the server applies the
+    /// user's default subtitle choice to the session.
+    #[test]
+    fn a_playback_without_a_subtitle_reports_none() {
+        use super::super::client::tests::client;
+        use super::{Backend, JfBackend, Shared};
+        use plx_plex::plex::{TimelineReport, TimelineState};
+        use std::sync::Arc;
+        let (client, server) = client(vec![("/Sessions/", 204, "")]);
+        let backend = Arc::new(JfBackend::default());
+        backend.set_client(Some(client));
+        let report = |subtitle_stream_id| TimelineReport {
+            rating_key: "film",
+            state: TimelineState::Playing,
+            time_ms: 0,
+            duration_ms: 0,
+            session: "play1",
+            play_queue_id: "",
+            play_queue_item_id: "",
+            audio_stream_id: 2,
+            subtitle_stream_id,
+            continuing: false,
+        };
+        assert!(Shared(backend.clone()).timeline(&report(0)));
+        assert!(Shared(backend).timeline(&report(4)));
+        let log = server.log.lock().unwrap();
+        let subtitles: Vec<_> = log
+            .iter()
+            .map(|(_, _, body, _)| serde_json::from_str::<serde_json::Value>(body.as_deref().unwrap()).unwrap()["SubtitleStreamIndex"].clone())
+            .collect();
+        assert_eq!(subtitles, [-1, 3]);
     }
 }
 

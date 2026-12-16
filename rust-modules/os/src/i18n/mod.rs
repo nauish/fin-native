@@ -199,7 +199,9 @@ impl LocaleContext {
     }
     /// Month and year, the yMMM skeleton in the interface language with its abbreviated month and
     /// never a numeric one: "Oct 2024", "out. de 2024", "2024. okt.", "окт. 2024 г." (the unit
-    /// "г." after a no-break space). Hand-written over the same abbreviated month tables as
+    /// "г." after a no-break space), "2024年10月". Chinese is the one language whose month NAME is a
+    /// number ("10月"), so its skeleton is numeric in the month field only. Hand-written over the
+    /// same abbreviated month tables as
     /// [`month_day`](Self::month_day) (ICU's compiled yMMM data answers numerically, "10/2024",
     /// for the shipped German, Portuguese and Belarusian once the month names are ours), except
     /// where CLDR spells the skeleton with the STAND-ALONE month (`LLL`) and that differs from the
@@ -245,7 +247,7 @@ impl LocaleContext {
             };
             return Some(format!("{} {day}.", names[i]));
         }
-        // Chinese puts the month first, and both widths use the same numeric month name:
+        // Chinese also puts the month first, and both widths use the same numeric month name:
         // "3月12日".
         if self.language == Language::Zh {
             return Some(format!("{}{day}日", ZH_MONTHS[i]));

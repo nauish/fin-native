@@ -621,8 +621,12 @@ mod browse;
 mod items;
 mod livetv;
 mod playback;
+mod playlists;
 mod signin;
+mod syncplay;
 mod theme;
 
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(test)]
+mod mock_server_tests;

@@ -631,7 +631,7 @@ mod tests {
         let (code, _, _) = go_priced(&["--hud-lint", "dir/my hud.json", "--lang", "all"], &reader, &factory, &price);
         assert_eq!(code, 0);
         assert_eq!(read.take(), ["dir/my hud.json"]);
-        assert_eq!((built.get(), priced.get()), (1, 1), "each measurer is built once, for all fourteen languages");
+        assert_eq!((built.get(), priced.get()), (1, 1), "each measurer is built once, for all fifteen languages");
     }
 
     #[test]
@@ -642,9 +642,9 @@ mod tests {
         assert_eq!(widths(&[]), all, "all is the default");
         let tags = ["en", "es", "be", "ca", "fr", "it", "pt", "de", "hu", "ru", "pl", "nl", "hr", "sq", "zh"];
         let each: usize = tags.iter().map(|tag| widths(&["--lang", tag])).sum();
-        assert_eq!(all, each, "the all run is the fourteen single-language runs");
+        assert_eq!(all, each, "the all run is the fifteen single-language runs");
         assert!(all > de);
-        assert!(all >= 5 * de, "fourteen languages, not two: all {all}, de {de}");
+        assert!(all >= 5 * de, "fifteen languages, not two: all {all}, de {de}");
     }
 
     #[test]
@@ -803,7 +803,7 @@ mod tests {
             assert_eq!(price.width(&c, size, bold), ShippedMeasure.width(&c, size, bold), "{text:?} at {size} bold={bold}");
         }
         assert_eq!((price.line_h(28), price.cap_h(28)), (ShippedMeasure.line_h(28), ShippedMeasure.cap_h(28)));
-        // and the whole tool over both real measurers: the classic and the reference in all fourteen languages
+        // and the whole tool over both real measurers: the classic and the reference in all fifteen languages
         // are not rejected, and the cost lines are the television's (`ShippedMeasure`'s), not SDL_ttf's
         for (name, text) in [("classic", CLASSIC_FIXTURE), ("reference", REFERENCE_FIXTURE)] {
             let file = format!("{name}.plxhud");

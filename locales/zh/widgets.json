@@ -258,5 +258,8 @@
   "widgets.live.next_at": "下一節目 {time}",
   "widgets.live.entry_none": "沒有頻道 {number}",
   "widgets.live.entry_more": "另有 {count} 個 · ▲ ▼ 滾動",
-  "widgets.live.playing": "播放中"
+  "widgets.live.playing": "播放中",
+  "widgets.tracks.style_font": "字體",
+  "widgets.tracks.style_font_fallback": "無{language}字元，以 Noto 顯示",
+  "widgets.tracks.style_font_fallback_note": "無{language}字元，改用 Noto 顯示。"
 }

@@ -24,6 +24,13 @@ pub const LIST_FIELDS: &str =
 pub const GRID_FIELDS: &str =
     "PrimaryImageAspectRatio,DateCreated,ChildCount,RecursiveItemCount,Genres,Width,Height,MediaStreams";
 
+/// The fields a playlist row asks for: its card and how many entries it holds.
+pub const PLAYLIST_FIELDS: &str = "PrimaryImageAspectRatio,DateCreated,ChildCount";
+
+/// The fields a playlist entry on the Edit page asks for: it draws a title line and nothing else, so
+/// no streams or genres are read.
+pub const ENTRY_FIELDS: &str = "PrimaryImageAspectRatio";
+
 /// The fields a season row asks for: a season has no genres and no streams of its own.
 pub const SEASON_FIELDS: &str = "PrimaryImageAspectRatio,DateCreated,ChildCount,RecursiveItemCount,Overview";
 
@@ -111,6 +118,8 @@ pub struct ItemsQuery<'a> {
     pub person_ids: Option<&'a str>,
     /// Items in this genre (a `/Genres` row's id).
     pub genre_ids: Option<&'a str>,
+    /// `Video`, `Audio`, ... comma-separated: a playlist's is what it holds.
+    pub media_types: Option<&'a str>,
     pub fields: Option<&'a str>,
 }
 
@@ -305,6 +314,9 @@ pub fn items(user_id: &str, q: &ItemsQuery<'_>) -> String {
     if let Some(v) = q.genre_ids {
         add("genreIds", v);
     }
+    if let Some(v) = q.media_types {
+        add("mediaTypes", v);
+    }
     add("fields", q.fields.unwrap_or(LIST_FIELDS));
     p.push_str(&format!("&startIndex={}&enableTotalRecordCount=true", q.start_index.max(0)));
     if q.count_only {
@@ -453,6 +465,62 @@ pub fn item_delete(item_id: &str) -> String {
     format!("/Items/{}", enc(item_id))
 }
 
+/// The user's video playlists, by name, each with its entry count, from `start`; `limit` 0 is all.
+pub fn playlists(user_id: &str, start: i64, limit: i64) -> String {
+    items(
+        user_id,
+        &ItemsQuery {
+            include_item_types: Some("Playlist"),
+            // the app plays no music, so a music playlist is not one of its
+            media_types: Some("Video"),
+            recursive: true,
+            sort_by: Some(SortBy::Title),
+            start_index: start,
+            limit,
+            fields: Some(PLAYLIST_FIELDS),
+            ..Default::default()
+        },
+    )
+}
+
+/// A playlist's entries in its order, each with its `PlaylistItemId` and `fields`, from `start`;
+/// `limit` 0 is all of them.
+pub fn playlist_items(user_id: &str, playlist_id: &str, fields: &str, start: i64, limit: i64) -> String {
+    let p = format!("/Playlists/{}/Items?userId={}&fields={}&startIndex={}", enc(playlist_id), enc(user_id), enc(fields), start.max(0));
+    if limit > 0 { format!("{p}&limit={limit}") } else { p }
+}
+
+/// `POST` appends `ids` (comma-separated item ids) to the playlist.
+pub fn playlist_add(user_id: &str, playlist_id: &str, ids: &str) -> String {
+    format!("/Playlists/{}/Items?ids={}&userId={}", enc(playlist_id), enc(ids), enc(user_id))
+}
+
+/// `DELETE` removes the entries `entry_ids` (`PlaylistItemId`s, comma-separated).
+pub fn playlist_remove(playlist_id: &str, entry_ids: &str) -> String {
+    format!("/Playlists/{}/Items?entryIds={}", enc(playlist_id), enc(entry_ids))
+}
+
+/// `POST` moves one entry (its `PlaylistItemId`) to position `to`.
+pub fn playlist_move(playlist_id: &str, entry_id: &str, to: usize) -> String {
+    format!("/Playlists/{}/Items/{}/Move/{to}", enc(playlist_id), enc(entry_id))
+}
+
+/// `POST`, body [`playlist_create_body`]: a new playlist. Answers its id.
+pub const PLAYLIST_CREATE: &str = "/Playlists";
+
+pub fn playlist_create_body(user_id: &str, name: &str, ids: &[&str]) -> String {
+    serde_json::json!({ "Name": name, "Ids": ids, "UserId": user_id }).to_string()
+}
+
+/// `POST`, body [`playlist_rename_body`]: change what the playlist is called.
+pub fn playlist_update(playlist_id: &str) -> String {
+    format!("/Playlists/{}", enc(playlist_id))
+}
+
+pub fn playlist_rename_body(name: &str) -> String {
+    serde_json::json!({ "Name": name }).to_string()
+}
+
 /// `POST` marks watched, `DELETE` marks unwatched.
 pub fn played(user_id: &str, item_id: &str) -> String {
     format!("/UserPlayedItems/{}?userId={}", enc(item_id), enc(user_id))
@@ -476,6 +544,30 @@ pub fn media_segments(item_id: &str) -> String {
     )
 }
 
+/// How the server delivers the chosen subtitle: drawn into the picture, or carried as a stream of
+/// its own that the app draws.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SubtitleDelivery {
+    Burn(i64),
+    Embed(i64),
+}
+
+impl SubtitleDelivery {
+    /// The source stream index of the subtitle.
+    pub fn index(self) -> i64 {
+        let (Self::Burn(i) | Self::Embed(i)) = self;
+        i
+    }
+
+    /// The server's name for the delivery (`SubtitleMethod`).
+    pub fn method(self) -> &'static str {
+        match self {
+            Self::Burn(_) => "Encode",
+            Self::Embed(_) => "Embed",
+        }
+    }
+}
+
 /// A transcode the server runs for this player: progressive Matroska, the shape the player already
 /// demuxes. The server copies a track whose codec is in its list when copying is allowed, and
 /// otherwise encodes it to the list's first codec.
@@ -492,10 +584,8 @@ pub struct Transcode<'a> {
     pub copy_audio: bool,
     /// The source stream indexes to carry (`None`: the server's default).
     pub audio_index: Option<i64>,
-    /// An embedded subtitle to mux into the MKV stream (`SubtitleMethod=Embed`, no video encode).
-    pub embed_subtitle: Option<i64>,
-    /// A subtitle to burn into the picture.
-    pub burn_subtitle: Option<i64>,
+    /// The subtitle the server delivers, burned into the picture or muxed into the stream.
+    pub subtitle: Option<SubtitleDelivery>,
     /// Bits per second, and the frame the picture may not exceed.
     pub max_bitrate: Option<i64>,
     pub max_width: Option<i64>,
@@ -521,10 +611,8 @@ pub fn transcode(t: &Transcode<'_>, token: &str) -> String {
     if let Some(i) = t.audio_index {
         p.push_str(&format!("&audioStreamIndex={i}"));
     }
-    if let Some(i) = t.embed_subtitle {
-        p.push_str(&format!("&subtitleStreamIndex={i}&subtitleMethod=Embed"));
-    } else if let Some(i) = t.burn_subtitle {
-        p.push_str(&format!("&subtitleStreamIndex={i}&subtitleMethod=Encode"));
+    if let Some(s) = t.subtitle {
+        p.push_str(&format!("&subtitleStreamIndex={}&subtitleMethod={}", s.index(), s.method()));
     }
     if let Some(b) = t.max_bitrate {
         p.push_str(&format!("&maxStreamingBitrate={b}&videoBitRate={b}"));
@@ -572,6 +660,15 @@ pub fn capabilities() -> String {
     "/Sessions/Capabilities/Full".into()
 }
 
+/// Watching together (SyncPlay, [`super::syncplay`]): `GET` `List`, and a `POST` for every other
+/// `action`, with the body its request builds (`syncplay::Request::body`).
+pub fn syncplay(action: &str) -> String {
+    format!("/SyncPlay/{action}")
+}
+
+/// `GET`: the server's clock, for SyncPlay's time sync.
+pub const UTC_TIME: &str = "/GetUtcTime";
+
 /// `POST`: playback started.
 pub fn playing() -> String {
     "/Sessions/Playing".into()
@@ -606,9 +703,8 @@ pub fn playback_info(
     if let Some(i) = audio_index {
         p.push_str(&format!("&audioStreamIndex={i}"));
     }
-    match subtitle_index {
-        Some(i) => p.push_str(&format!("&subtitleStreamIndex={i}")),
-        None => p.push_str("&subtitleStreamIndex=-1"),
+    if let Some(i) = subtitle_index {
+        p.push_str(&format!("&subtitleStreamIndex={i}"));
     }
     p
 }
@@ -653,6 +749,13 @@ pub fn query_value<'a>(url: &'a str, key: &str) -> Option<&'a str> {
         .filter_map(|kv| kv.split_once('='))
         .find(|(k, _)| k.eq_ignore_ascii_case(key))
         .map(|(_, v)| v)
+}
+
+/// The comma-separated list in `key`'s value. The server may escape the commas (`%2C`).
+pub fn query_list(url: &str, key: &str) -> Vec<String> {
+    query_value(url, key)
+        .map(|v| v.replace("%2C", ",").replace("%2c", ",").split(',').map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 /// Append `key=value` to `path`'s query, starting one when it has none.
@@ -720,14 +823,5 @@ mod tests {
     fn auth_bodies_are_json() {
         assert_eq!(authenticate_by_name_body("alice", "p\"w"), r#"{"Pw":"p\"w","Username":"alice"}"#);
         assert_eq!(quick_connect_authenticate_body("s"), r#"{"Secret":"s"}"#);
-    }
-
-    #[test]
-    fn playback_info_sends_minus_one_when_no_subtitle_is_selected() {
-        let p = playback_info("u1", "item1", Some("ms1"), Some(1), None);
-        assert!(p.contains("&subtitleStreamIndex=-1"), "{p}");
-        let p2 = playback_info("u1", "item1", Some("ms1"), Some(1), Some(3));
-        assert!(p2.contains("&subtitleStreamIndex=3"), "{p2}");
-        assert!(!p2.contains("&subtitleStreamIndex=-1"), "{p2}");
     }
 }

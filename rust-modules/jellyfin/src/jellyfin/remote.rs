@@ -8,30 +8,33 @@
 //!   (`plx_os::tv::launch`): the link waits for a signed-in Home and ends any playback first.
 //!   The other play commands (next, last, shuffle, instant mix) need a queue and are not taken.
 //! * `Playstate` (pause, unpause, play/pause, stop, rewind, fast-forward) and the navigation
-//!   `GeneralCommand`s (the arrows, select, back, text) become presses of the remote's keys, in the
+//!   `GeneralCommand`s (the arrows, pages, select, back, text) become presses of the remote's keys, in the
 //!   remote FIFO's alphabet, which the app takes from [`take_keys`] each frame. A seek to a
-//!   position and a track change have no key and are not taken.
+//!   position, the next and previous item and a track change (`SetAudioStreamIndex`,
+//!   `SetSubtitleStreamIndex`) have no key: they are the tokens `seek:<ms>`, `next`, `prev`,
+//!   `audio:<id>` and `sub:<id>`, which `app::finnative::remote_playback` performs.
 //!
 //! Settings > Playback > Remote control decides whether any of it happens ([`allow`]). Off, the
 //! server is told this client takes no commands, which drops it from every cast list, and a
 //! command that still arrives is dropped here.
 
 use super::ids::normalize;
+use super::mailbox::Mailbox;
+use super::time::ticks_to_ms;
+use super::translate::stream_id;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::Mutex;
 
 /// What this client tells the server it does (`POST /Sessions/Capabilities/Full`) while remote
 /// control is on. `SupportsMediaControl` is what lists it as a cast target and lets the server send
 /// `Play` and `Playstate`; the `GeneralCommand`s named are the ones [`read`] takes.
-const CONTROLLABLE: &str = r#"{"PlayableMediaTypes":["Video"],"SupportedCommands":["MoveUp","MoveDown","MoveLeft","MoveRight","Select","Back","SendString"],"SupportsMediaControl":true,"SupportsPersistentIdentifier":true}"#;
+const CONTROLLABLE: &str = r#"{"PlayableMediaTypes":["Video"],"SupportedCommands":["MoveUp","MoveDown","MoveLeft","MoveRight","PageUp","PageDown","Select","Back","SendString","SetAudioStreamIndex","SetSubtitleStreamIndex"],"SupportsMediaControl":true,"SupportsPersistentIdentifier":true}"#;
 /// The same while it is off: a client that plays, on no cast list.
 const UNCONTROLLABLE: &str = r#"{"PlayableMediaTypes":["Video"],"SupportedCommands":[],"SupportsMediaControl":false,"SupportsPersistentIdentifier":true}"#;
 
 /// The most keys waiting for a frame; a stalled frame thread drops the oldest.
 const KEYS_MAX: usize = 32;
 
-static KEYS: Mutex<Vec<String>> = Mutex::new(Vec::new());
-static WAITING: AtomicBool = AtomicBool::new(false);
+static KEYS: Mailbox<String> = Mailbox::new(KEYS_MAX);
 /// The Remote control setting, as the app last passed it ([`allow`]).
 static ALLOWED: AtomicBool = AtomicBool::new(true);
 /// What the server was last told ([`tell`]), so a change is told again ([`retell`]).
@@ -65,8 +68,18 @@ pub enum Command {
     Key(String),
 }
 
-/// The command in a socket message of type `kind`, if it is one this client takes.
+/// The command in a socket message of type `kind`, if it is one this client takes. One it does not
+/// take is logged by name, so what a controlling client sends that nothing answers can be read.
 pub fn read(kind: &str, data: &serde_json::Value) -> Option<Command> {
+    let command = parse(kind, data);
+    if command.is_none() {
+        let name = ["Command", "Name", "PlayCommand"].iter().find_map(|k| data[*k].as_str()).unwrap_or("?");
+        plx_base::eventlog::log(&format!("jellyfin: remote {kind} {name} not taken"));
+    }
+    command
+}
+
+fn parse(kind: &str, data: &serde_json::Value) -> Option<Command> {
     let key = |k: &str| Some(Command::Key(k.to_owned()));
     match kind {
         "Play" if data["PlayCommand"].as_str().unwrap_or("PlayNow") == "PlayNow" => {
@@ -78,6 +91,12 @@ pub fn read(kind: &str, data: &serde_json::Value) -> Option<Command> {
             "Unpause" => key("play"),
             "PlayPause" => key("playpause"),
             "Stop" => key("stop"),
+            "Seek" => {
+                let ticks = data["SeekPositionTicks"].as_i64().filter(|t| *t >= 0)?;
+                key(&format!("seek:{}", ticks_to_ms(Some(ticks))))
+            }
+            "NextTrack" => key("next"),
+            "PreviousTrack" => key("prev"),
             "Rewind" => key("rew"),
             "FastForward" => key("ff"),
             _ => None,
@@ -87,7 +106,12 @@ pub fn read(kind: &str, data: &serde_json::Value) -> Option<Command> {
             "MoveDown" => key("down"),
             "MoveLeft" => key("left"),
             "MoveRight" => key("right"),
+            "PageUp" => key("pageup"),
+            "PageDown" => key("pagedown"),
             "Select" => key("ok"),
+            // The arguments are strings. A subtitle index of -1 is "none": the model's stream 0.
+            "SetAudioStreamIndex" => key(&format!("audio:{}", stream_arg(data)?)),
+            "SetSubtitleStreamIndex" => key(&format!("sub:{}", stream_arg(data)?)),
             "Back" => key("back"),
             // The FIFO's tokens are space-delimited: `+` stands for a space, so a typed `+` is
             // read back as one.
@@ -99,6 +123,12 @@ pub fn read(kind: &str, data: &serde_json::Value) -> Option<Command> {
         },
         _ => None,
     }
+}
+
+/// The model's stream id for the `Index` a track command names.
+fn stream_arg(data: &serde_json::Value) -> Option<i64> {
+    let index: i64 = data["Arguments"]["Index"].as_str()?.parse().ok()?;
+    Some(stream_id(index.max(-1)))
 }
 
 /// The launch payload that plays `id`, shaped as the system's own (`app::deeplink::parse` reads
@@ -127,25 +157,16 @@ pub fn act(command: Command) {
     plx_base::eventlog::log(&format!("jellyfin: remote {}", describe(&command)));
     match command {
         Command::Play(id) => plx_os::tv::launch::offer(&play_link(&id)),
-        Command::Key(token) => {
-            let mut keys = KEYS.lock().unwrap_or_else(|p| p.into_inner());
-            if keys.len() == KEYS_MAX {
-                keys.remove(0);
-            }
-            keys.push(token);
-            WAITING.store(true, Ordering::Release);
-        }
+        Command::Key(token) => KEYS.push(token),
     }
 }
 
 /// The keys pressed from another device since the last call, oldest first. FRAME THREAD; one
-/// atomic swap when there are none. The queue is `plx_os::tv::launch`'s, for keys. Keys still
-/// waiting when remote control went off are dropped.
+/// atomic swap when there are none. The queue is a [`super::mailbox::Mailbox`], as SyncPlay's
+/// messages are, so a key pushed here wakes the frame. Keys still waiting when remote control went
+/// off are dropped.
 pub fn take_keys() -> Vec<String> {
-    if !WAITING.swap(false, Ordering::Acquire) {
-        return Vec::new();
-    }
-    let keys = std::mem::take(&mut *KEYS.lock().unwrap_or_else(|p| p.into_inner()));
+    let keys = KEYS.take();
     if ALLOWED.load(Ordering::Relaxed) { keys } else { Vec::new() }
 }
 
@@ -182,10 +203,18 @@ mod tests {
         assert_eq!(msg("Playstate", r#"{"Command":"PlayPause"}"#), key("playpause"));
         assert_eq!(msg("Playstate", r#"{"Command":"Stop"}"#), key("stop"));
         assert_eq!(msg("Playstate", r#"{"Command":"FastForward"}"#), key("ff"));
-        assert_eq!(msg("Playstate", r#"{"Command":"Seek","SeekPositionTicks":1}"#), None);
+        assert_eq!(msg("Playstate", r#"{"Command":"Seek","SeekPositionTicks":12345678}"#), key("seek:1234"));
+        assert_eq!(msg("Playstate", r#"{"Command":"Seek"}"#), None);
+        assert_eq!(msg("Playstate", r#"{"Command":"Seek","SeekPositionTicks":-5}"#), None);
         assert_eq!(msg("GeneralCommand", r#"{"Name":"MoveLeft"}"#), key("left"));
         assert_eq!(msg("GeneralCommand", r#"{"Name":"Select"}"#), key("ok"));
         assert_eq!(msg("GeneralCommand", r#"{"Name":"SendString","Arguments":{"String":"star wars"}}"#), key("txt:star+wars"));
+        assert_eq!(msg("Playstate", r#"{"Command":"NextTrack"}"#), key("next"));
+        assert_eq!(msg("Playstate", r#"{"Command":"PreviousTrack"}"#), key("prev"));
+        assert_eq!(msg("GeneralCommand", r#"{"Name":"PageDown"}"#), key("pagedown"));
+        assert_eq!(msg("GeneralCommand", r#"{"Name":"SetAudioStreamIndex","Arguments":{"Index":"2"}}"#), key("audio:3"));
+        assert_eq!(msg("GeneralCommand", r#"{"Name":"SetSubtitleStreamIndex","Arguments":{"Index":"-1"}}"#), key("sub:0"));
+        assert_eq!(msg("GeneralCommand", r#"{"Name":"SetSubtitleStreamIndex","Arguments":{"Index":"x"}}"#), None);
         assert_eq!(msg("GeneralCommand", r#"{"Name":"SetVolume"}"#), None);
         assert_eq!(msg("UserDataChanged", "{}"), None);
     }

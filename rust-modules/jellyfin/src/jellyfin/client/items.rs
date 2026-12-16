@@ -211,9 +211,13 @@ impl JfClient {
         at.checked_sub(1).map(|before| rows.swap_remove(before))
     }
 
-    /// A show's seasons or a season's episodes (`Client::children_paged`). A season's episodes are
+    /// A show's seasons, a season's episodes, or a collection's or playlist's members
+    /// (`Client::children_paged`). A season's episodes are
     /// asked for under its show (`parent_rating_key`), because Jellyfin lists episodes by series.
     pub fn children(&self, parent: &Metadata, start: i64, size: i64) -> Option<MediaContainer> {
+        if plx_plex::plex::is_playlist_row(parent) {
+            return self.playlist_page(&parent.rating_key, start, size);
+        }
         let page: QueryResult<BaseItemDto> = match parent.kind.as_str() {
             "show" => self.get(&paths::seasons(self.user_id(), &parent.rating_key))?,
             "season" => self.get(&paths::episodes(
@@ -280,15 +284,16 @@ impl JfClient {
 
     /// The socket's address: `ws` for a plain server and `wss` for a TLS one, `/socket` under the
     /// server's base path, signed in by the token in the query, spelled `ApiKey` as on the stream addresses (a current server refuses the older `api_key`).
+    /// It names no device: the server files it under the one recorded with the token, as it does
+    /// the signed-in requests ([`super::super::auth`]).
     pub(super) fn socket_url(&self, token: &str) -> Option<String> {
         let origin = plx_plex::plex::Origin::parse(&self.base)?;
         Some(format!(
-            "{}://{}{}/socket?ApiKey={}&deviceId={}",
+            "{}://{}{}/socket?ApiKey={}",
             if origin.is_tls() { "wss" } else { "ws" },
             origin.authority(),
             base_path(&self.base),
             plx_plex::plex::urlenc_str(token),
-            plx_plex::plex::urlenc_str(&self.identity.device_id),
         ))
     }
 

@@ -199,6 +199,7 @@ python3 tests/test_replay_fixtures.py
 # The accessibility-id harness tool (tools/a11y.py): token grammar, state-file wait, id matching.
 python3 tests/test_a11y_tool.py
 python3 tests/test_finnative_a11y.py
+python3 tests/test_mock_jellyfin.py
 python3 tools/prune-gh-caches.py --selftest
 # The demo library and the screenshot scene manifest (make screenshots). Offline: the cases
 # that serve the catalog skip, and say so, where the derived artwork cache is absent.
@@ -460,6 +461,10 @@ python3 ci/test_platform_axis.py
 # feature would unify over a whole default pass: the desktop's `sim` would turn it into a simulator pass), with no `version` on it (the
 # certificates refuse one). Manifests only, no cargo.
 python3 ci/test_platform_features.py
+# LS2/ACG coverage gate: every non-test luna:// call maps to STORE_ACG (public webOS 26 groups),
+# default.permission, own .storage service, or is gated out of release/store builds.
+python3 ci/check-ls2-acg.py
+python3 ci/test_check_ls2_acg.py
 # The Tizen hosted library's contract (W9 E2; mk/platform-tizen.mk, ci/check-tizen-so.py, tizen/package.py, tools/tizen-log-receiver.py): the
 # header/C# parsers and every rule of `tizen-verify` over canned readelf/nm text (each proven RED, so the Linux-only link check is tested on a Mac),
 # the signing refusal (names the missing variables, prints no value), the staging contract and the package check, and the log receiver's

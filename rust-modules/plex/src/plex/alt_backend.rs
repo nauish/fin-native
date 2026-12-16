@@ -7,6 +7,10 @@
 #[path = "backend.rs"]
 pub mod backend;
 
+#[path = "alt_playlists.rs"]
+mod playlists;
+pub use playlists::*;
+
 /// Hand a `Client` method's call to the installed backend: `alt!(b => b.sections());` at the top of
 /// `Client::sections` returns the backend's answer when one is installed. Without the
 /// `alt-backend` feature it expands to nothing.
@@ -62,12 +66,13 @@ pub fn conversion_keeps_file_time() -> bool {
     false
 }
 
-/// Whether the backend's progressive MKV remux can mux an embedded subtitle stream directly
-/// ([`backend::Backend::remux_embeds_subtitles`]); Plex's `start.mkv` cannot. Cheap: no request.
-pub fn remux_embeds_subtitles() -> bool {
+/// Whether a conversion carries the subtitle the app draws as a stream of its own, so the app reads
+/// it from the stream instead of a second read of the file
+/// ([`backend::Backend::conversion_carries_subtitles`]). Cheap: no request.
+pub fn conversion_carries_subtitles() -> bool {
     #[cfg(feature = "alt-backend")]
     if let Some(b) = backend::active() {
-        return b.remux_embeds_subtitles();
+        return b.conversion_carries_subtitles();
     }
     false
 }
@@ -112,6 +117,16 @@ pub fn can_add_users() -> bool {
     alt_installed()
 }
 
+/// Whether Watch Party is offered. A party finds each member's copy by the title's catalogue ids
+/// through Plex's library search, which an alternative backend does not answer.
+pub fn watch_party_available() -> bool {
+    #[cfg(feature = "alt-backend")]
+    if let Some(b) = backend::active() {
+        return b.runs_watch_party();
+    }
+    !alt_installed()
+}
+
 /// Whether the server can run the fixed-HLS transcode the Auto quality controller adapts with.
 /// Every Plex server can; an alternative backend cannot in the shape the player's HLS reader
 /// takes, and the route then keeps to progressive Matroska.
@@ -134,8 +149,10 @@ pub fn set_favorite_mark(rating_key: &str, favourite: bool) {
     let _ = (rating_key, favourite);
 }
 
-/// Has a favourite write landed since the last call? FRAME THREAD: the app then re-reads Home,
-/// whose Favorites shelf is the server's own listing.
+/// Has Home been left out of date since the last call: a favourite or a playlist edit the server took,
+/// a favourite made elsewhere, or the user's Home settings edited? FRAME THREAD: the app then re-reads
+/// Home, whose Favorites and Playlists shelves are the server's own listings. A playlist edit owes it
+/// here: `Playlists` has no flag of its own.
 pub fn take_favorite_landed() -> bool {
     crate::alt!(b => b.take_favorite_landed());
     false

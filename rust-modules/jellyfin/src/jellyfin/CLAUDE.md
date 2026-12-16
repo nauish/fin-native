@@ -45,6 +45,15 @@ narrowed attempt (`route::audio_converts_on_tv`), `route::dispatch_refusal_on_tv
 Load declares AC3 for the demuxer's conversion (`ff_audio::converts_load` reads the attempt too,
 through `PhysicalOpen::audio_converts_on_tv`).
 
+## Watch Party (`src/app/watch_party.rs`)
+
+On a Jellyfin server, Watch Party is the server's SyncPlay group (`src/app/finnative/syncplay.rs`),
+not an Open Watch Party relay room: `WatchParty`'s calls go to it, and its log lines read
+`syncplay:`. So the guides' relay recipes do not apply here: the page's Create room and Join room
+need no `owprelay` trigger and reach the signed-in server, debug build included, and the `owp`
+trigger starts a relay party the app never pumps. Test against `tests/mock_jellyfin.py
+--syncplay-room` and its `/_mock/syncplay` script, never against the development server's rooms.
+
 ## Where upstream's comments run behind FinNative
 
 Upstream's comments are kept word for word, so a few describe PlxNative's behaviour where FinNative differs:
@@ -57,9 +66,17 @@ Upstream's comments are kept word for word, so a few describe PlxNative's behavi
   profiles until two of its users are saved (`can_switch_profiles`).
 - Picture subtitles: `on_cue_span` reports how long an image set stayed up, and a server whose conversion
   keeps the file's timestamps anchors on its first keyframe (`anchored_disp_base`, `conversion_keeps_file_time`).
+- Embedded subtitles (`transcode.rs`, `route/decision/finnative.rs`): a remux of a file whose embedded track
+  the side reader is not admitted to read carries that one track (`SubtitleMethod=Embed`, from
+  `TranscodeSpec::embedded_subtitle_stream_id`), and the player draws it from the stream as its track 0
+  instead of the server burning it in. A pick of another such track rebuilds the remux.
 - Deep links accept GUID keys, not only digits; the player window title is `FinNative`; the per-profile player settings are
   one more than upstream's ten (`audio_conversion`).
 - Settings > Playback lists Convert audio after Direct play (`settings_nav_structure_tests.rs`).
+- The item menu (`screens/src/item_menu.rs`) does not refuse a playlist card: `has_actions` admits it
+  (`finnative::is_playlist_card`) and `build_card` answers its Edit Playlist menu first, so a hold opens that
+  menu, not the Collection page; Home's shelves carry playlist cards (`plx_plex::plex::is_playlist_row` in
+  `data/src/pms.rs`'s `shelf_card`).
 - Composite rating keys (`plex/src/plex/artwork.rs`) accept lowercase hexadecimal, since a Jellyfin id is a GUID.
 - The server-unreachable text reads "Can't reach your server" (overlay), not "your Plex server".
 - Search arrival raises the keyboard (`search_owned_tests.rs`), so its first probe reads `editing=1`.

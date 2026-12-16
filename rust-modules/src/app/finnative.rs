@@ -3,8 +3,9 @@
 //!
 //! Each item says which upstream site calls it. Nothing here starts work of its own: every
 //! function runs on the call site's thread, inside the step that called it, exactly as the code
-//! did when it sat at that site. The exception is [`scrub_thumbs`], the HUD's scrubbing pictures,
-//! which starts its own worker as the art cache's source does.
+//! did when it sat at that site. The exceptions are [`scrub_thumbs`], the HUD's scrubbing pictures,
+//! which starts its own worker as the art cache's source does, and `syncplay`'s IO, which runs Watch
+//! Party's SyncPlay requests and item lookups on workers and returns them as addressed `Arrival`s.
 
 use plx_screens::registry::AppArg;
 use plx_ui::dispatch::Dispatcher;
@@ -12,6 +13,7 @@ use plx_ui::dispatch::Dispatcher;
 use super::bridge::AppHost;
 
 mod scrub_thumbs;
+pub(crate) mod syncplay;
 
 /// Install FinNative's seams (`boot.rs`'s `install_plex_seams`): the Jellyfin backend, which
 /// answers every hooked `Client` call, and the HUD's scrubbing pictures. The backend is not
@@ -72,6 +74,24 @@ pub(crate) fn remote_keys(toks: &mut Vec<String>) {
     toks.extend(plx_plex::plex::take_remote_keys());
 }
 
+/// What another device's remote asks that no key does (`run.rs`'s `ingress_token`): the tokens
+/// `seek:<ms>`, `next`, `prev`, `audio:<stream id>` and `sub:<stream id>` (`plx_jellyfin::remote`),
+/// as the Companion's playback commands, which the Companion's own executor performs with its
+/// guards (a seated player, never a live channel) and the same seek, queue steps and track commit.
+pub(crate) fn remote_playback(token: &str) -> Option<super::companion::PlaybackCommand> {
+    use super::companion::PlaybackCommand::{SeekTo, SetStreams, SkipNext, SkipPrevious};
+    let (kind, arg) = token.split_once(':').unwrap_or((token, ""));
+    let id = || arg.parse().ok();
+    Some(match kind {
+        "seek" => SeekTo { offset_ms: id()? },
+        "next" => SkipNext,
+        "prev" => SkipPrevious,
+        "audio" => SetStreams { audio_stream_id: Some(id()?), subtitle_stream_id: None },
+        "sub" => SetStreams { audio_stream_id: None, subtitle_stream_id: Some(id()?) },
+        _ => return None,
+    })
+}
+
 /// Whether the Plex Companion may run (`run.rs`'s `companion_policy`). It speaks for a Plex
 /// server, so a server behind another backend has none; that backend's own remote follows the
 /// same setting (`remote_keys`).
@@ -79,8 +99,8 @@ pub(crate) fn plex_companion() -> bool {
     !plx_plex::plex::alt_installed()
 }
 
-/// A favourite the server just took or dropped (`run.rs`'s `playback_tick`): Home's Favorites
-/// shelf is the server's listing, so it is re-read rather than edited
+/// A favourite or a playlist edit the server just took (`run.rs`'s `playback_tick`): Home's
+/// Favorites and Playlists shelves are the server's listings, so they are re-read rather than edited
 /// (`plx_plex::plex::take_favorite_landed`).
 pub(crate) fn refetch_after_favourite(app: &mut super::App) {
     if plx_plex::plex::take_favorite_landed() {
@@ -88,7 +108,32 @@ pub(crate) fn refetch_after_favourite(app: &mut super::App) {
             &mut app.pages,
             app.runtime.bridge(&mut app.bridge).hubs_run(plx_data::stores::hubs::HubsCmd::RefetchHubs).endpoints,
         );
-        plx_base::eventlog::log("home: hubs refresh queued after a favourite changed");
+        plx_base::eventlog::log("home: hubs refresh queued after a favourite or playlist changed");
+    }
+}
+
+/// **FinNative's item-menu actions** (`input.rs`'s `apply_item_action`, its one `Action::Fin` arm): the
+/// favourite write, the playlists' picker (presented as a compact surface over the page, once) and the
+/// *Edit Playlist* page (pushed).
+pub(crate) fn item_action(fin: plx_screens::item_menu::finnative::FinAction, pages: &mut Dispatcher<AppHost>) {
+    use plx_screens::item_menu::finnative::FinAction;
+    use plx_screens::playlists::{EditArg, FinArg, PickerArg};
+    match fin {
+        FinAction::Favorite(rk) => plx_plex::plex::set_favorite_mark(&rk, true),
+        FinAction::Unfavorite(rk) => plx_plex::plex::set_favorite_mark(&rk, false),
+        // a second press while the first picker is opening would stack two: it is presented once
+        FinAction::AddToPlaylist { rk, at: Some(at) } => super::bridge::present_once(
+            pages,
+            AppArg::Fin(FinArg::AddTo(PickerArg { rk, at })),
+            plx_ui::containers::modal::Style::Compact,
+        ),
+        // a row that was never committed through its menu has nothing to grow out of
+        FinAction::AddToPlaylist { at: None, .. } => {
+            plx_base::eventlog::log("playlists: Add to Playlist with no opener — not opened");
+        }
+        FinAction::EditPlaylist { rk, title } => {
+            super::bridge::nav_push(pages, AppArg::Fin(FinArg::Edit(EditArg { playlist: rk, title })));
+        }
     }
 }
 
@@ -119,5 +164,42 @@ pub(crate) fn live_account(account: &mut plx_plex::plex::session::Account, thumb
     if let Some((name, avatar)) = plx_plex::plex::signed_in_user() {
         account.name = Some(name);
         *thumb = avatar;
+    }
+}
+
+/// Watch Party's requests while it runs on SyncPlay (`watch_party_ui.rs`'s
+/// `execute_watch_party_request`): `true` when the group took the request, so the relay's path does
+/// not run. A new group is named after the seated profile.
+pub(crate) fn syncplay_request(bridge: &mut super::bridge::Bridge<'_>, request: &plx_appkit::watch_party::WatchPartyReq, now: u32) -> bool {
+    let name = bridge.seated_profile_title().and_then(super::watch_party_ui::party_name);
+    let Some(group) = bridge.watch_party.group.as_mut() else { return false };
+    group.request(now, request.clone(), name);
+    true
+}
+
+/// The group's new title opens by itself (`run.rs`'s `clock_and_press`, after the Watch Party's
+/// pump), through the Watch row's own request, once per title.
+pub(crate) fn syncplay_launch(app: &mut super::App) {
+    if app.runtime.watch_party.driver.group.as_mut().is_some_and(syncplay::SyncPlay::take_launch) {
+        use plx_machine::machine::{Fx, MachineId};
+        app.pages.emit(MachineId::Nav, Fx::App(plx_screens::registry::AppFx::Loop(plx_screens::registry::LoopReq::WatchWithRoom)));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::companion::PlaybackCommand::{SeekTo, SetStreams, SkipNext, SkipPrevious};
+    use super::remote_playback;
+
+    #[test]
+    fn a_remote_asks_in_the_companions_playback_commands() {
+        assert_eq!(remote_playback("seek:90000"), Some(SeekTo { offset_ms: 90_000 }));
+        assert_eq!(remote_playback("next"), Some(SkipNext));
+        assert_eq!(remote_playback("prev"), Some(SkipPrevious));
+        assert_eq!(remote_playback("audio:4"), Some(SetStreams { audio_stream_id: Some(4), subtitle_stream_id: None }));
+        assert_eq!(remote_playback("sub:0"), Some(SetStreams { audio_stream_id: None, subtitle_stream_id: Some(0) }));
+        for not in ["seek:x", "audio:", "pause", "ok", "txt:next"] {
+            assert_eq!(remote_playback(not), None, "{not}");
+        }
     }
 }

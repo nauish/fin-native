@@ -1,0 +1,31 @@
+{
+  "watch_party.title": "SyncPlay",
+  "watch_party.gone_body": "FinNative 在背景執行期間，房間 {code} 已關閉。",
+  "watch_party.copy": "為接下來要觀看的內容建立群組。任何登入您 Jellyfin 伺服器的人都能加入。",
+  "watch_party.fact_relay": "伺服器",
+  "watch_party.role_guest": "成員",
+  "watch_party.join_copy": "選擇您 Jellyfin 伺服器上的群組，與其中的成員一起觀看。",
+  "watch_party.refused_not_found": "該群組已從伺服器上消失。它可能已經結束。",
+  "watch_party.refused_unreachable": "無法連線至伺服器。請檢查網路連線，然後再試一次。",
+  "watch_party.room_copy_guest": "群組中的每個人都能選擇觀看的內容並控制播放。",
+  "watch_party.jf.rooms_loading": "正在尋找群組…",
+  "watch_party.jf.rooms_failed": "無法讀取群組",
+  "watch_party.jf.rooms_empty": "伺服器上尚無群組",
+  "watch_party.relay_public": "Jellyfin SyncPlay",
+  "watch_party.code_section": "群組",
+  "watch_party.here_nothing_guest": "播放一部影片，群組中的人即可與您一起觀看。",
+  "watch_party.room_section": "群組",
+  "watch_party.create": "建立群組",
+  "watch_party.join": "加入群組",
+  "watch_party.leave": "離開群組",
+  "watch_party.connecting": "正在連線至群組…",
+  "watch_party.refused_create": "無法建立群組。請再試一次。",
+  "watch_party.join_title": "加入群組",
+  "watch_party.refused_join": "無法加入群組。請再試一次。",
+  "watch_party.here_watching": "正在此處與群組同步播放",
+  "watch_party.leave_sentence": "您將離開群組。群組會繼續為其他人保留。",
+  "watch_party.watch_sentence": "從群組目前的播放進度開啟您的副本。",
+  "watch_party.people": {
+    "other": "群組內共 {count} 人"
+  }
+}

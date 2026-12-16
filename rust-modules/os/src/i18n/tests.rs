@@ -272,6 +272,9 @@ fn settings_replies_are_typed_and_refusals_do_not_look_like_success() {
 }
 #[test]
 fn all_catalog_glyphs_exist_in_the_shipped_text_faces() {
+    // The corpus is drawn through the renderer's fallback chain, not one face: Chinese needs
+    // `appfont-cjk.ttf`, everything else in the shipped catalogs is in Inter. Asserting only the
+    // base face would pass the Latin/Cyrillic half and fail on the first Han character.
     let cjk = plx_base::fontcov::shipped("appfont-cjk.ttf").as_ref().unwrap();
     for name in ["appfont.ttf", "appfont-bold.ttf"] {
         let cov = plx_base::fontcov::shipped(name).as_ref().unwrap();
@@ -498,6 +501,8 @@ fn chinese_resolves_traditional_tags_and_keeps_simplified_ones_on_english() {
         let cx = LocaleContext::resolve(Preference::System, Some(tag), None, None, None);
         assert_eq!(cx.language(), Language::Zh, "{tag}");
     }
+    // The catalogs are Traditional Chinese. A Simplified-script television (or a region where that
+    // is the written form) keeps English rather than being shown Traditional text.
     for tag in ["zh-CN", "zh-SG", "zh-Hans", "zh-Hans-CN"] {
         assert_eq!(
             LocaleContext::resolve(Preference::System, Some(tag), None, None, None).language(),
@@ -637,6 +642,11 @@ fn every_shipped_language_has_its_own_icu_data_not_root() {
                 ("plurals", answered_by::<icu_plurals::provider::PluralsCardinalV1>(&icu_plurals::provider::Baked, &locale)),
             ] {
                 if let Some(got) = got {
+                    // CLDR stores nothing Chinese-specific in either table: its decimal separators
+                    // are root's, and its only cardinal plural category is `other`, which is root's
+                    // rule. `und` is therefore the correct answer for zh in BOTH, not a missing-locale
+                    // fallback; the Chinese-specific data this crate owns (month names, the catalog's
+                    // plural forms) is covered by the month and catalog tests.
                     let expected = if lang == Language::Zh { "und" } else { lang.tag() };
                     assert_eq!(
                         got.language.as_str(),
@@ -883,6 +893,8 @@ fn month_year_is_the_ymmm_skeleton_in_every_shipped_language_and_never_numeric()
         for month in 1..=12 {
             let text = cx.month_year(2024, month).expect("a real month");
             // The year is the only number in it: the month is a name, in the language's own letters.
+            // Chinese is the exception the CLDR skeleton itself makes: its month names ARE numbers
+            // ("10月"), so only the year is checked there.
             assert!(text.contains("2024"), "{tag} {month}: {text}");
             let name = text.replacen("2024", "", 1);
             if cx.language() != Language::Zh {
@@ -904,6 +916,7 @@ fn month_short_is_the_month_year_names_month_in_every_shipped_language() {
         let mut seen: Vec<String> = Vec::new();
         for month in 1..=12 {
             let name = cx.month_short(month).expect("a real month");
+            // Chinese's month names carry the month number itself ("10月").
             if cx.language() != Language::Zh {
                 assert!(!name.is_empty() && name.chars().all(|c| !c.is_ascii_digit() && c != '/'), "{tag} {month}: {name:?}");
             }

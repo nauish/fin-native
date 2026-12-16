@@ -1,6 +1,6 @@
 # FinNative Privacy Policy
 
-Applies to FinNative builds made from this repository. Last updated 19 October 2026. The same
+Applies to FinNative builds made from this repository. Last updated 11 December 2026. The same
 policy is in the app, under Settings → Legal → Privacy policy.
 
 ## Who is responsible for FinNative data
@@ -16,6 +16,16 @@ network. It tells that server this app's name and version, the device name “LG
 device identifier, and reports what you play and how far you got, so the server can keep your
 progress and list this television among its devices. Those requests are handled by the server and
 whoever runs it, under their own terms. FinNative's developer does not receive them.
+
+## SyncPlay
+
+SyncPlay lets people signed in to the same Jellyfin server watch the same title together. It runs
+on that server's SyncPlay and on nothing else: FinNative connects to no relay or other service for
+it. While you are in a group, the server receives the group's name when you create it, the titles
+you start for the group, and your player's state: play, pause, seek, buffering and ready, each with
+the playback position and the time it happened. Everyone in the group sees your Jellyfin user name,
+the group's name and what it plays. Those requests are handled by the server and whoever runs it, under
+their own terms. FinNative's developer receives none of it.
 
 ## Data stored on this television
 
@@ -137,6 +147,7 @@ answer only, for the Plex account that gave it: the permission itself is never s
 when a fresh check of the server no longer reaches the same address, at a sign-in or sign-out, at
 a profile switch unless the new profile reaches that server at the same address, or when the app
 returns from the background).
+It also keeps, for each profile, whether it has accepted the Watch Party notice.
 It keeps no bookmark of its own for where you stopped watching: playback position is held by your
 Plex Media Server. The Settings screen can sign out and remove PlxNative data from this television.
 
@@ -148,6 +159,8 @@ because those choices were made by the person who signed in and say nothing abou
 in next: the next sign-in is asked afresh. Switching between the profiles of one Plex account is
 not a sign-out and keeps all of it, including the server access token(s) and PIN check cached for
 a profile you are not currently using, so that profile can be switched to again with no internet.
+The answer to the Watch Party notice is kept with the profile’s own settings, so switching
+profiles keeps it and signing out removes it.
 A queued report is deleted once sent, or at the moment you switch
 its category off or sign out. The event log and the error-output log are emptied every time the app launches, the crash log is
 kept until the television restarts (the television clears its temporary storage then), and the storage
@@ -165,7 +178,7 @@ details needed to reproduce and symbolicate the failure.
 A native crash report may also contain the last 16 window diagnostic steps: entering or leaving
 background, releasing the borrowed window surface, querying the native window, noticing that the system
 has replaced the window's surface (a fixed label, never the surface's address), finishing the background
-or return step, and beginning or completing the first frame after return. While the app is being sent to
+or return step, beginning or completing the first frame after return, and the app starting to close. While the app is being sent to
 the background or brought back it also records the video player's teardown and video-window steps:
 unloading, destroying or retaining the player's native object, releasing the video plane, and creating
 and destroying the video window. The create step is recorded once the create call has returned, whether
@@ -204,7 +217,7 @@ the Crash report ID below. It carries none of the library details above.
 
 A main-thread freeze (the app not responding for five seconds or more while it is open on screen) is reported like a crash, under the same choice: code addresses and register values, one of three duration ranges (5 to 10 s, 10 to 30 s, 30 s or more) or "unrecovered", the step of the app's own frame loop the app was in when it stopped responding (`freeze.leg`: one fixed word from a list of eleven naming a phase of the loop, never anything about what was on screen or playing: `event-ingest`, `results`, `dev-scenarios`, `playback-pump`, `land-results`, `navcommit`, `dispatcher-frame`, `update`, `prepare-window`, `present-and-swap` or `frame-report`), and the details above, without stopping the app.
 
-When another part of the television's software ends PlxNative by calling `exit()` (for example the system closing it), the app records the call and reports it like a crash, under the same choice: the exit status (a number), which thread made the call (its number, whether it was the main thread, and its own name, a technical label set by PlxNative or a library), the library the call came from (its file name, never the folder, with its build identifier, load address and size, as for a crash report above) and the code address of the call, the time of the call to the second, and the details above.
+When another part of the television's software ends PlxNative by calling `exit()` during normal operation, or while PlxNative is still closing past its teardown deadline, the app records the call and reports it like a crash, under the same choice: the exit status (a number), which thread made the call (its number, whether it was the main thread, and its own name, a technical label set by PlxNative or a library), the library the call came from (its file name, never the folder, with its build identifier, load address and size, as for a crash report above) and the code address of the call, the time of the call to the second, and the details above. An `exit()` made by the system's close while PlxNative is already shutting down is logged locally and not reported unless the app is still running after the teardown deadline.
 
 A report built from the crash log (a fault, a Rust panic, a freeze or an `exit()` call, as above) is
 sent the next time the app starts, which after an update is a newer build than the one that left
@@ -413,7 +426,7 @@ Every product analytics event also carries this bounded compatibility and connec
 | `server_connection` | `local` / `remote` / `relay` / `unknown` — omitted entirely on an event with no one server, such as `app.launch`, `route.entered`, `route.left` or a `signin.*` event |
 | `ip_version` | `v4` / `v6` / `unknown` — omitted entirely on an event with no one server, same as `server_connection` |
 | `rtkmem` | `ok` / `missing` / `n/a` — the k5lp/k3lp `/dev/rtkmem` jail pre-flight |
-| `install` | `devmode` / `homebrew` / `unknown` — never the install path |
+| `install` | `devmode` / `homebrew` / `store` / `unknown` — never the install path |
 
 | event | fields |
 |---|---|
